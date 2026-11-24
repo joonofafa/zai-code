@@ -130,6 +130,12 @@ public static class SettingsLoader
                 Theme = GetString(root, "theme") ?? baseline.Theme,
                 ReasoningEffort = NormalizeEffort(GetString(root, "reasoningEffort", "reasoning_effort", "effort"))
                                   ?? baseline.ReasoningEffort,
+                CodingReasoningEffort = allowSensitive
+                    ? NormalizeEffort(GetString(root, "codingReasoningEffort", "coding_reasoning_effort")) ?? baseline.CodingReasoningEffort
+                    : baseline.CodingReasoningEffort,
+                RiskClassifierScope = allowSensitive
+                    ? NormalizeRiskClassifierScope(GetString(root, "riskClassifierScope", "risk_classifier_scope")) ?? baseline.RiskClassifierScope
+                    : baseline.RiskClassifierScope,
                 ProxyUrl = allowSensitive ? GetString(root, "proxyUrl", "proxy_url", "proxy") ?? baseline.ProxyUrl : baseline.ProxyUrl,
                 ProxyUser = allowSensitive ? GetString(root, "proxyUser", "proxy_user") ?? baseline.ProxyUser : baseline.ProxyUser,
                 ProxyBypass = allowSensitive ? GetString(root, "proxyBypass", "proxy_bypass", "noProxy") ?? baseline.ProxyBypass : baseline.ProxyBypass,
@@ -234,6 +240,8 @@ public static class SettingsLoader
         var effort = NormalizeEffort(Environment.GetEnvironmentVariable("MOAI_REASONING_EFFORT")
                                      ?? Environment.GetEnvironmentVariable("ZAI_REASONING_EFFORT")
                                      ?? Environment.GetEnvironmentVariable("MOAI_EFFORT"));
+        var codingEffort = NormalizeEffort(Environment.GetEnvironmentVariable("MOAI_CODING_REASONING_EFFORT"));
+        var riskScope = NormalizeRiskClassifierScope(Environment.GetEnvironmentVariable("MOAI_RISK_CLASSIFIER_SCOPE"));
         var proxy = Environment.GetEnvironmentVariable("MOAI_PROXY")
                     ?? Environment.GetEnvironmentVariable("HTTPS_PROXY")
                     ?? Environment.GetEnvironmentVariable("https_proxy")
@@ -255,6 +263,8 @@ public static class SettingsLoader
             Language = language ?? baseline.Language,
             Theme = theme ?? baseline.Theme,
             ReasoningEffort = effort ?? baseline.ReasoningEffort,
+            CodingReasoningEffort = codingEffort ?? baseline.CodingReasoningEffort,
+            RiskClassifierScope = riskScope ?? baseline.RiskClassifierScope,
             ProxyUrl = proxy ?? baseline.ProxyUrl,
             Permission = perm ?? baseline.Permission,
             LintCommand = lint ?? baseline.LintCommand,
@@ -435,5 +445,11 @@ public static class SettingsLoader
     {
         var v = value?.Trim().ToLowerInvariant();
         return v is "low" or "medium" or "high" ? v : null;
+    }
+
+    private static string? NormalizeRiskClassifierScope(string? value)
+    {
+        var v = value?.Trim().ToLowerInvariant();
+        return v is "external" or "all" ? v : null;
     }
 }

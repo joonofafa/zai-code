@@ -30,6 +30,12 @@ public sealed record Settings
     /// <summary>추론 강도 passthrough (예: low|medium|high). OpenAI 호환 chat/completions의 reasoning_effort로 전달.</summary>
     public string? ReasoningEffort { get; init; }
 
+    /// <summary>코딩 세션용 추론 강도 실험값. 비어 있으면 ReasoningEffort를 그대로 쓴다.</summary>
+    public string? CodingReasoningEffort { get; init; }
+
+    /// <summary>자동 승인 LLM 위험 분류 범위. external(기본)은 MCP 등 외부 경계만, all은 로컬 쓰기/실행까지 분류한다.</summary>
+    public string RiskClassifierScope { get; init; } = "external";
+
     /// <summary>파일 로그 최소 레벨(trace|debug|info|warn|error|fatal|off). 기본 info. ~/.moai/logs/moai.log 로 기록.</summary>
     public string? LogLevel { get; init; }
 

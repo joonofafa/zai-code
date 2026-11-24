@@ -290,6 +290,24 @@ public sealed class RiskGateTests
         Assert.Equal(0, c.Calls);
     }
 
+    [Fact]
+    public async Task Production_scope_skips_local_builds_but_keeps_external_tools_classified()
+    {
+        var state = new AgentRuntimeState { Mode = AgentMode.AutoAct, LastUserRequest = "작업을 진행해줘" };
+        var classifier = new StubClassifier(new RiskVerdict(RiskDecision.Allow, "safe"));
+        var gate = new ModeAwarePermissionGate(
+            state, new AutoApproveGate(), Path.GetTempPath(), confine: false,
+            classifier: classifier, classifyLocalActions: false);
+
+        Assert.True(await gate.AllowAsync(new FakeTool("Bash"), Call("npm run build"), default));
+        Assert.Equal(0, classifier.Calls);
+
+        using var doc = JsonDocument.Parse("{\"payload\":\"send\"}");
+        var external = new ToolUseBlock("mcp1", "mcp__ops__run", doc.RootElement.Clone());
+        Assert.True(await gate.AllowAsync(new FakeTool("mcp__ops__run"), external, default));
+        Assert.Equal(1, classifier.Calls);
+    }
+
     [Theory]
     // 하지만 셸 연산자가 붙으면 첫 토큰은 명령을 대표하지 못한다 → 분류기를 태운다.
     // (`echo x > /etc/passwd`·`cat f | sh` 는 이제 파괴적 명령이라 분류기 전에 사람 확인으로 간다 — SafetyGateTests.)

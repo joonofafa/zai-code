@@ -30,6 +30,17 @@ public sealed class TestGateTests : IDisposable
             throw new NotSupportedException();
     }
 
+    private sealed class BashTool : ITool
+    {
+        public string Name => "Bash";
+        public string Description => "";
+        public bool IsReadOnly => false;
+        public bool IsConcurrencySafe => false;
+        public JsonElement InputSchema { get; } = JsonDocument.Parse("{\"type\":\"object\"}").RootElement.Clone();
+        public IAsyncEnumerable<ToolProgress> ExecuteAsync(JsonElement input, ToolContext context, CancellationToken ct) =>
+            throw new NotSupportedException();
+    }
+
     [Fact]
     public async Task BeforeStop_afterAnEdit_blocksUntilTheTestCommandPasses()
     {
@@ -71,5 +82,19 @@ public sealed class TestGateTests : IDisposable
         Assert.False(SettingsLoader.ApplyJson(Settings.Default, """{"testGate":true}""",
             allowSensitive: false, allowAutomation: false, allowPermissionRules: false).TestGate);   // 프로젝트 설정으로는 켜지 못한다
         Assert.True(SettingsLoader.ApplyJson(Settings.Default, """{"testGate":true}""").TestGate);
+    }
+
+    [Fact]
+    public async Task Bash_commands_that_may_write_are_tracked_by_the_gate()
+    {
+        if (OperatingSystem.IsWindows()) return;
+
+        var settings = Settings.Default with { TestGate = true, TestCommand = "exit 3" };
+        var observer = new HarnessToolObserver(settings, new CheckpointStore(_dir, Path.Combine(_dir, "cp")));
+        var call = new ToolUseBlock("b1", "Bash", JsonDocument.Parse("{\"command\":\"echo changed > file.txt\"}").RootElement.Clone());
+
+        await observer.AfterToolAsync(new BashTool(), call, new ToolContext(_dir, PermissionMode.Auto), "ok", false, default);
+
+        Assert.Contains("does not pass", await observer.BeforeStopAsync(new ToolContext(_dir, PermissionMode.Auto), default));
     }
 }

@@ -146,6 +146,21 @@ public class SettingsLoaderTests
     }
 
     [Fact]
+    public void Coding_reasoning_override_and_risk_scope_are_explicit_and_project_cannot_expand_scope()
+    {
+        var user = SettingsLoader.ApplyJson(Settings.Default,
+            """{ "codingReasoningEffort": "low", "riskClassifierScope": "all" }""");
+        Assert.Equal("low", user.CodingReasoningEffort);
+        Assert.Equal("all", user.RiskClassifierScope);
+
+        var project = SettingsLoader.ApplyJson(user,
+            """{ "codingReasoningEffort": "high", "riskClassifierScope": "all" }""",
+            allowSensitive: false, allowAutomation: false, allowPermissionRules: false);
+        Assert.Equal("low", project.CodingReasoningEffort);
+        Assert.Equal("all", project.RiskClassifierScope);
+    }
+
+    [Fact]
     public void Env_reasoning_effort_overrides_and_invalid_value_is_ignored()
     {
         var prevA = Environment.GetEnvironmentVariable("MOAI_REASONING_EFFORT");

@@ -22,6 +22,7 @@ public sealed class QueryEngine
     private readonly IToolObserver _observer;
     private readonly int _maxTurns;
     private readonly string _workingDirectory;
+    private readonly CapabilityState? _capabilities;
 
     // 컨텍스트 관리: 누적 토큰이 이 선을 넘으면 선제 컴팩션 (창의 약 70%).
     private int _compactTokens;
@@ -83,7 +84,8 @@ public sealed class QueryEngine
         bool harvestMemories = false,
         Action<string>? log = null,
         Func<int?>? currentPhase = null,
-        MoaiCode.Core.Diff.FileChangeJournal? fileChanges = null)
+        MoaiCode.Core.Diff.FileChangeJournal? fileChanges = null,
+        CapabilityState? capabilities = null)
     {
         FileChanges = fileChanges ?? new MoaiCode.Core.Diff.FileChangeJournal();
         _ownsFileChanges = fileChanges is null;
@@ -93,6 +95,7 @@ public sealed class QueryEngine
         _observer = observer ?? NullToolObserver.Instance;
         _maxTurns = maxTurns;
         _workingDirectory = workingDirectory ?? Directory.GetCurrentDirectory();
+        _capabilities = capabilities;
         _compactTokens = Math.Max(1_000, contextWindowTokens * 70 / 100);
         _phaseCompactFloorTokens = Math.Max(500, contextWindowTokens * 30 / 100);
         _extendTurns = extendTurns;
@@ -169,6 +172,7 @@ public sealed class QueryEngine
     {
         _messages.Clear();
         _messages.AddRange(_seed);
+        _capabilities?.Reset();
         if (_ownsFileChanges)
         {
             FileChanges.Clear();
@@ -179,6 +183,11 @@ public sealed class QueryEngine
     public void Restore(IReadOnlyList<Message> messages)
     {
         _messages.Clear();
+        _capabilities?.Reset();
+        if (_capabilities is not null && messages.OfType<UserMessage>().LastOrDefault()?.Text is { } lastUserRequest)
+        {
+            _capabilities.BeginRequest(lastUserRequest);
+        }
 
         // 저장된 세션의 첫 줄에는 '그때의' 시스템 프롬프트가 들어 있다. 그대로 복원하면 이후 개선된
         // 지침·현재 환경(cwd/툴/날짜)이 아니라 과거 스냅샷으로 계속 돌게 된다 → 저장분의 시스템
@@ -290,6 +299,7 @@ public sealed class QueryEngine
         string userInput,
         [EnumeratorCancellation] CancellationToken ct)
     {
+        _capabilities?.BeginRequest(userInput);
         _messages.Add(new UserMessage(userInput));
         _goal = userInput;
 
@@ -301,7 +311,8 @@ public sealed class QueryEngine
 
         // 서브에이전트(Agent 툴)가 쓴 토큰을 이 엔진의 누적치에 더한다(/cost·헤드리스 usage).
         var toolContext = new ToolContext(_workingDirectory, PermissionMode.Auto, _reads,
-            ReportUsage: u => CumulativeUsage = AddUsage(CumulativeUsage, u), Changes: FileChanges);
+            ReportUsage: u => CumulativeUsage = AddUsage(CumulativeUsage, u), Changes: FileChanges,
+            Capabilities: _capabilities);
         var failureCounts = new Dictionary<string, int>(StringComparer.Ordinal);
         var successCounts = new Dictionary<string, int>(StringComparer.Ordinal);
         var dupNudged = new HashSet<string>(StringComparer.Ordinal);
@@ -689,6 +700,15 @@ public sealed class QueryEngine
                 {
                     var msg = $"Unknown tool: {call.Name}";
                     _log($"tool unknown: {call.Name}");
+                    _messages.Add(new ToolResultMessage(call.Id, msg, true));
+                    yield return new ToolExecuted(call.Name, call.Id, msg, true);
+                    continue;
+                }
+
+                if (!IsVisible(tool))
+                {
+                    const string msg = "This tool is not enabled for the current task. Ask for the required capability using RequestCapability first.";
+                    _log($"tool capability unavailable: {call.Name}");
                     _messages.Add(new ToolResultMessage(call.Id, msg, true));
                     yield return new ToolExecuted(call.Name, call.Id, msg, true);
                     continue;
@@ -1475,9 +1495,11 @@ public sealed class QueryEngine
 
     // 지금 쓸 수 없는 툴(프로바이더에 따라 다름)은 모델에게 보이지 않는다 — 프로바이더를 바꾸면 다음 요청부터 반영.
     private IReadOnlyList<ITool> VisibleTools()
-        => _tools.Any(t => t is IConditionalTool { IsAvailable: false })
-            ? _tools.Where(t => t is not IConditionalTool { IsAvailable: false }).ToList()
-            : _tools;
+        => _tools.Where(IsVisible).ToList();
+
+    private bool IsVisible(ITool tool) =>
+        tool is not IConditionalTool { IsAvailable: false }
+        && (_capabilities is null || ToolCapabilityCatalog.IsVisible(tool.Name, _capabilities));
 
     // 추론 블록은 본문(텍스트·툴 호출)이 있을 때만, 그 앞에 붙인다 — 추론만 있는 어시스턴트 메시지는 보내지 않는다.
     private static List<ContentBlock> WithReasoning(List<ReasoningBlock> reasoning, List<ContentBlock> blocks)

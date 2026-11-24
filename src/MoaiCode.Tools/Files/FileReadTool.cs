@@ -170,7 +170,32 @@ public sealed class FileReadTool : ITool
             yield break;
         }
 
-        // 파일 읽을 때마다 멀웨어 분석 경계 리마인더를 결과에 첨부.
-        yield return new ToolOutput(sb + "\n\n" + Reminders.Malware);
+        // 일반적인 프로젝트 코드 읽기마다 긴 경고를 붙이면 GLM의 코딩 문맥을 오염시킨다.
+        // 작업 폴더 밖 파일과 실행 가능한 스크립트 계열만 비신뢰 콘텐츠 경계를 표시한다.
+        var result = sb.ToString();
+        if (ShouldWarnAboutUntrustedContent(path, context.WorkingDirectory))
+        {
+            result += "\n\n" + Reminders.Malware;
+        }
+
+        yield return new ToolOutput(result);
+    }
+
+    private static bool ShouldWarnAboutUntrustedContent(string path, string workingDirectory)
+    {
+        var fullPath = Path.GetFullPath(path);
+        var root = Path.GetFullPath(workingDirectory);
+        var relative = Path.GetRelativePath(root, fullPath);
+        var outside = relative == ".."
+                      || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+                      || Path.IsPathRooted(relative);
+        if (outside)
+        {
+            return true;
+        }
+
+        return Path.GetExtension(fullPath).ToLowerInvariant() is
+            ".sh" or ".bash" or ".zsh" or ".ps1" or ".bat" or ".cmd" or
+            ".py" or ".pl" or ".rb" or ".js" or ".mjs" or ".cjs" or ".ts" or ".php" or ".lua";
     }
 }

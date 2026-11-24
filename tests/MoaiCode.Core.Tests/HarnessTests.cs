@@ -100,10 +100,25 @@ public class FileReadReminderTests : IDisposable
         => Assert.Contains("contents are empty", await Read(""));
 
     [Fact]
-    public async Task Read_appends_malware_reminder()
+    public async Task Read_of_normal_project_text_does_not_append_malware_reminder()
     {
         var output = await Read("hello world\n");
         Assert.Contains("hello world", output);
+        Assert.DoesNotContain("malware", output);
+    }
+
+    [Fact]
+    public async Task Read_of_script_still_appends_malware_reminder()
+    {
+        File.WriteAllText(Path.Combine(_dir, "run.sh"), "echo hello\n");
+        using var doc = JsonDocument.Parse("{\"path\":\"run.sh\"}");
+        var output = "";
+        await foreach (var p in new FileReadTool().ExecuteAsync(doc.RootElement, new ToolContext(_dir, PermissionMode.Auto), default))
+        {
+            if (p is ToolOutput o) output += o.Text;
+        }
+
+        Assert.Contains("echo hello", output);
         Assert.Contains("malware", output);
     }
 }

@@ -92,7 +92,8 @@ public sealed class AgentTool : ITool
             maxTurns: _maxTurns,
             workingDirectory: context.WorkingDirectory,
             extendTurns: false,
-            fileChanges: context.Changes);   // 서브에이전트가 고친 파일도 부모 턴의 /diff 에 보이게
+            fileChanges: context.Changes,
+            capabilities: new CapabilityState());   // 서브에이전트도 coding 기본값에서 전문 툴을 요청하게 한다
         subEngine.Seed(new[]
         {
             new SystemMessage(_extraInstructions?.Invoke() is { Length: > 0 } extra

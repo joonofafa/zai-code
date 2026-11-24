@@ -1,9 +1,11 @@
 using System.Diagnostics;
 using System.Text;
+using System.Text.Json;
 using MoaiCode.Config;
 using MoaiCode.Core.Messages;
 using MoaiCode.Core.Tools;
 using MoaiCode.Persistence;
+using MoaiCode.Tools.Bash;
 
 namespace MoaiCode.Cli;
 
@@ -56,13 +58,36 @@ public sealed class HarnessToolObserver : IToolObserver
         CancellationToken ct)
     {
         // 검증은 AfterTurnAsync에서 턴당 1회 수행한다. 여기서는 수정 발생 여부만 기록.
-        if (!isError && tool.Name is "Edit" or "Write")
+        if (!isError && MayModifyWorkspace(tool, call))
         {
             _dirty = true;
             _editedSinceGreen = true;
         }
 
         return ValueTask.FromResult<string?>(null);
+    }
+
+    // Edit/Write 는 명시적으로 추적하고, Bash 는 확실한 조회 명령만 제외한다.
+    // 보수적으로 빌드·테스트·git 명령도 dirty 로 잡아 Bash 내부 편집을 놓치지 않는다.
+    private static bool MayModifyWorkspace(ITool tool, ToolUseBlock call)
+    {
+        if (tool.Name is "Edit" or "Write")
+        {
+            return true;
+        }
+
+        if (!string.Equals(tool.Name, "Bash", StringComparison.Ordinal)
+            || !call.Input.TryGetProperty("command", out var commandValue)
+            || commandValue.ValueKind != JsonValueKind.String)
+        {
+            return false;
+        }
+
+        var command = commandValue.GetString();
+        return !string.IsNullOrWhiteSpace(command)
+            && (!BashSecurity.IsReadOnlyCommand(command)
+                || PermissionRule.HasShellOperators(command)
+                || PermissionRules.WritesOrExecutes(command));
     }
 
     public async ValueTask<string?> AfterTurnAsync(ToolContext context, CancellationToken ct)

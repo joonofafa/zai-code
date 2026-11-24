@@ -34,6 +34,7 @@ public sealed class ModeAwarePermissionGate : IPermissionGate, IReadOnlyToolGate
     private readonly IPermissionRuleStore? _rules;
     private readonly bool _ignoreConfirm;
     private readonly Func<string?>? _shellCwd;
+    private readonly bool _classifyLocalActions;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _deniedMessages = new(StringComparer.Ordinal);
 
     // 실행할 스크립트를 읽어 볼 크기 상한. 넘으면 내용을 확인할 수 없으니 묻는다.
@@ -59,7 +60,8 @@ public sealed class ModeAwarePermissionGate : IPermissionGate, IReadOnlyToolGate
         IRiskClassifier? classifier = null,
         IPermissionRuleStore? rules = null,
         bool ignoreConfirm = false,
-        Func<string?>? shellCwd = null)
+        Func<string?>? shellCwd = null,
+        bool classifyLocalActions = true)
     {
         _state = state;
         _inner = inner;
@@ -70,6 +72,7 @@ public sealed class ModeAwarePermissionGate : IPermissionGate, IReadOnlyToolGate
         _rules = rules;
         _ignoreConfirm = ignoreConfirm;
         _shellCwd = shellCwd;
+        _classifyLocalActions = classifyLocalActions;
     }
 
     /// <inheritdoc />
@@ -211,7 +214,9 @@ public sealed class ModeAwarePermissionGate : IPermissionGate, IReadOnlyToolGate
 
         // 자동 승인 경로에서는 규칙이 모르는 위험을 맥락으로 한 번 더 판정한다(LLM 분류기). --ignore-confirm 은 판정을 건너뛴다.
         var wouldAutoApprove = _state.Mode == AgentMode.AutoAct || _inner is AutoApproveGate;
-        if (!_ignoreConfirm && wouldAutoApprove && !tool.IsReadOnly && _classifier is not null && !IsHarmlessRead(tool, call))
+        if (!_ignoreConfirm && wouldAutoApprove && !tool.IsReadOnly && _classifier is not null
+            && !IsHarmlessRead(tool, call)
+            && (_classifyLocalActions || IsExternalAction(tool)))
         {
             return await ClassifyAsync(tool, call, ct).ConfigureAwait(false);
         }
@@ -225,6 +230,10 @@ public sealed class ModeAwarePermissionGate : IPermissionGate, IReadOnlyToolGate
         // 대화형 확인창(터미널·stream-json)은 사람이 이 호출을 본 것이다 — 파괴적 확인을 구현한 게이트가 곧 사람이 답하는 게이트다.
         return new Decision(allowed, false, _inner is ICriticalConfirmGate ? AuditLog.Approvals.User : AuditLog.Approvals.Override);
     }
+
+    private static bool IsExternalAction(ITool tool) =>
+        tool.Name.StartsWith("mcp__", StringComparison.Ordinal)
+        || tool.Name is "Upload" or "SendMessage" or "Publish" or "Deploy";
 
     // 파괴적 명령: 사람의 확인(항상 허용 없음) → 감사 로그. 사람이 없으면 거부. --ignore-confirm 은 감사 로그를 조건으로 통과.
     private async ValueTask<Decision> CriticalAsync(ITool tool, ToolUseBlock call, string reason, CancellationToken ct)

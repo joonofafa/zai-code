@@ -109,7 +109,11 @@ public static class AppBootstrap
 
         // Bash + 백그라운드 셸(run_in_background) 조회/종료 — CLI 전용(GUI 는 Bash 자체를 제외).
         var bashTool = new BashTool();
-        var toolList = new List<ITool>(ToolRegistry.BuiltIn) { bashTool, new BashOutputTool(), new KillShellTool() };
+        var capabilities = new CapabilityState();
+        var toolList = new List<ITool>(ToolRegistry.BuiltIn)
+        {
+            bashTool, new BashOutputTool(), new KillShellTool(), new RequestCapabilityTool()
+        };
 
         // 닫힌 Office 문서 생성/검증(Open XML) — 전 플랫폼.
         toolList.Add(new MoaiCode.Tools.OpenXml.DocxCreateTool());
@@ -247,7 +251,8 @@ public static class AppBootstrap
 
         IPermissionGate gate = new ModeAwarePermissionGate(
             state, baseGate, cwd, settings.ConfineToWorkspace, confirmer, classifier, rules, ignoreConfirm,
-            shellCwd: () => bashTool.CurrentDirectory);
+            shellCwd: () => bashTool.CurrentDirectory,
+            classifyLocalActions: string.Equals(settings.RiskClassifierScope, "all", StringComparison.OrdinalIgnoreCase));
 
         // 하위 에이전트가 부모와 동일한 게이트를 쓰도록 여기서 생성해 툴 목록에 추가(SEC-004).
         subTools.RemoveAll(t => IsDisabledTool(t.Name, settings.DisabledTools));
@@ -274,8 +279,9 @@ public static class AppBootstrap
             maxToolResultChars: maxToolResultChars,
             harvestMemories: true,
             log: MoaiLog.Info,   // 턴/툴/한도 이벤트를 ~/.moai/logs/moai.log 에 기록(진단용).
-            currentPhase: taskStore.CurrentPhase);   // 페이즈 경계에서 하베스트→압축→다음 안내
-        var promptCtx = BuildPromptContext(cwd, settings, toolList, await repoMapTask.ConfigureAwait(false));
+            currentPhase: taskStore.CurrentPhase,   // 페이즈 경계에서 하베스트→압축→다음 안내
+            capabilities: capabilities);
+        var promptCtx = BuildPromptContext(cwd, settings, toolList, await repoMapTask.ConfigureAwait(false), capabilities);
         // 시스템 프롬프트 조립(상시 스킬 변화에도 같은 조각을 쓴다). --append-system-prompt 값이 있으면
         // 맨 끝에 빈 줄 하나를 두고 덧붙인다 — 기존 섹션 구성·순서는 그대로.
         string BuildSystemPrompt(string? alwaysOn) =>
@@ -512,7 +518,7 @@ public static class AppBootstrap
         }
     }
 
-    private static PromptContext BuildPromptContext(string cwd, Settings settings, IReadOnlyList<ITool> tools, string? repoMap)
+    private static PromptContext BuildPromptContext(string cwd, Settings settings, IReadOnlyList<ITool> tools, string? repoMap, CapabilityState capabilities)
     {
         var platform = OperatingSystem.IsWindows() ? "windows"
             : OperatingSystem.IsMacOS() ? "macos"
@@ -537,7 +543,9 @@ public static class AppBootstrap
             RepoMap = repoMap,
             OutputStyle = settings.OutputStyle,
             // 프로바이더·오프라인 때문에 숨긴 툴은 목록에도 넣지 않는다(엔진도 요청마다 같은 기준으로 거른다).
-            ToolNames = tools.Where(t => t is not IConditionalTool { IsAvailable: false }).Select(t => t.Name).ToList(),
+            ToolNames = tools.Where(t => t is not IConditionalTool { IsAvailable: false })
+                .Where(t => ToolCapabilityCatalog.IsVisible(t.Name, capabilities))
+                .Select(t => t.Name).ToList(),
             Offline = NetworkPolicy.Offline,
             Sandboxed = SandboxPolicy.Active,
             SandboxNetworkOff = SandboxPolicy.Active && !SandboxPolicy.Network,
@@ -559,7 +567,9 @@ public static class AppBootstrap
 
         var parts = new List<string>();
         var total = 0;
-        const int cap = 12000;
+        // 12KB에서는 실제 프로젝트 CLAUDE.md 하나가 통째로 빠질 수 있었다. 지침은
+        // 잘라서라도 전달하고 전체 상한만 둔다.
+        const int cap = 32000;
         foreach (var path in candidates)
         {
             if (!File.Exists(path))
@@ -570,13 +580,20 @@ public static class AppBootstrap
             try
             {
                 var text = File.ReadAllText(path).Trim();
-                if (text.Length == 0 || total + text.Length > cap)
+                if (text.Length == 0 || total >= cap)
                 {
                     continue;
                 }
 
-                parts.Add($"## {path}\n{text}");
-                total += text.Length;
+                var remaining = cap - total;
+                const string truncationMarker = "\n\n[project instructions truncated by MATE Builder]";
+                var included = text.Length <= remaining
+                    ? text
+                    : remaining <= truncationMarker.Length
+                        ? truncationMarker[..remaining]
+                        : text[..(remaining - truncationMarker.Length)] + truncationMarker;
+                parts.Add($"## {path}\n{included}");
+                total += included.Length;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException or PathTooLongException)
             {
@@ -632,12 +649,14 @@ public static class AppBootstrap
 
     private static void ApplySettingsToEnv(Settings s)
     {
-        if (!string.IsNullOrEmpty(s.ReasoningEffort)
+        var effectiveEffort = s.CodingReasoningEffort ?? s.ReasoningEffort;
+        if (!string.IsNullOrEmpty(effectiveEffort)
             && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MOAI_REASONING_EFFORT"))
             && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("ZAI_REASONING_EFFORT"))
             && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MOAI_EFFORT")))
         {
-            Environment.SetEnvironmentVariable("MOAI_REASONING_EFFORT", s.ReasoningEffort);
+            Environment.SetEnvironmentVariable("MOAI_REASONING_EFFORT", effectiveEffort);
+            MoaiLog.Info($"reasoning effort: {effectiveEffort}{(s.CodingReasoningEffort is null ? "" : " (coding override)")}");
         }
 
         if (!string.IsNullOrEmpty(s.Theme)
