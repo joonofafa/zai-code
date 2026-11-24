@@ -188,6 +188,7 @@ public static class AppBootstrap
         // AgentTool 은 게이트가 만들어진 뒤(아래 5)에 생성한다 — 하위 에이전트가 부모 게이트를 쓰도록(SEC-004).
         var subTools = new List<ITool>(toolList);
         var taskStore = new TaskStore();
+        var runState = new TaskRunState();
         toolList.Add(new PlanCreateTool(taskStore));
         toolList.Add(new TaskCreateTool(taskStore));
         toolList.Add(new TaskListTool(taskStore));
@@ -264,7 +265,7 @@ public static class AppBootstrap
             MoaiLog.Info($"tools: {removedTools} disabled by settings");
         }
 
-        var observer = new HarnessToolObserver(settings, checkpoints);
+        var observer = new HarnessToolObserver(settings, checkpoints, runState);
         // 단일 툴 결과의 컨텍스트 유입 상한(거대 출력 → 잦은 컴팩션 방지). MOAI_MAX_TOOL_RESULT_CHARS 로 조정, 0/음수면 무제한.
         var maxToolResultChars =
             int.TryParse(Environment.GetEnvironmentVariable("MOAI_MAX_TOOL_RESULT_CHARS"), out var mtc) ? mtc : 16_000;
@@ -280,7 +281,8 @@ public static class AppBootstrap
             harvestMemories: true,
             log: MoaiLog.Info,   // 턴/툴/한도 이벤트를 ~/.moai/logs/moai.log 에 기록(진단용).
             currentPhase: taskStore.CurrentPhase,   // 페이즈 경계에서 하베스트→압축→다음 안내
-            capabilities: capabilities);
+            capabilities: capabilities,
+            runState: runState);
         var promptCtx = BuildPromptContext(cwd, settings, toolList, await repoMapTask.ConfigureAwait(false), capabilities);
         // 시스템 프롬프트 조립(상시 스킬 변화에도 같은 조각을 쓴다). --append-system-prompt 값이 있으면
         // 맨 끝에 빈 줄 하나를 두고 덧붙인다 — 기존 섹션 구성·순서는 그대로.
@@ -288,6 +290,10 @@ public static class AppBootstrap
             SystemPromptBuilder.Build(promptCtx with { AlwaysOnSkills = alwaysOn })
             + (string.IsNullOrEmpty(appendSystemPrompt) ? "" : "\n\n" + appendSystemPrompt);
         engine.Seed(new[] { new SystemMessage(BuildSystemPrompt(alwaysOnSkills)) });
+
+        string CaptureSessionState() => SessionRuntimeStateCodec.Serialize(runState, taskStore.ExportState());
+        void RestoreSessionState(string json)
+            => SessionRuntimeStateCodec.Restore(json, runState, stateJson => _ = taskStore.ImportState(stateJson));
 
         var ctx = new SlashContext(
             engine,
@@ -366,7 +372,9 @@ public static class AppBootstrap
             PlanTree: () => MoaiCode.Tools.Tasks.PlanRender.PlainTree(taskStore.Phases()),
             ProviderSetup: new CliProviderSetup(
                 cwd, model, new FileCredentialStore(), settings.ContextWindowTokens > 0 ? null : engine.SetContextWindow,
-                settings.ContextWindowTokens > 0 ? settings.ContextWindowTokens : null));
+                settings.ContextWindowTokens > 0 ? settings.ContextWindowTokens : null),
+            CaptureSessionState: CaptureSessionState,
+            RestoreSessionState: RestoreSessionState);
 
         return new AppRuntime(
             mcp, ctx, toolList, activeSkills.Select(s => s.Name).ToList(), mcpConfigs, providerDesc, settings, streamGate);

@@ -44,7 +44,8 @@ static async Task<int> RunStreamLoopAsync(string? model, bool ignoreConfirm, str
     var rt = await AppBootstrap.BuildAsync(interactive: false, verbose: false, streamJsonPermissions: true, ct, modelOverride: model,
         ignoreConfirm: ignoreConfirm, appendSystemPrompt: appendSystemPrompt);
     await using var _ = rt.Mcp;
-    return await StreamJsonRunner.RunLoopAsync(rt.Ctx.Engine, rt.PermissionGate, ct, rt.Ctx.Sessions, resumeId);
+    return await StreamJsonRunner.RunLoopAsync(rt.Ctx.Engine, rt.PermissionGate, ct, rt.Ctx.Sessions, resumeId,
+        rt.Ctx.CaptureSessionState, rt.Ctx.RestoreSessionState);
 }
 
 // run: 1회 프롬프트 헤드리스 실행

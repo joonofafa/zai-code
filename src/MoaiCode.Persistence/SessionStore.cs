@@ -33,8 +33,11 @@ public sealed class SessionStore
     public string PathFor(string sessionId)
         => Path.Combine(_baseDir, $"{sessionId}.jsonl");
 
+    public string StatePathFor(string sessionId)
+        => Path.Combine(_baseDir, $"{sessionId}.state.json");
+
     public async Task SaveAsync(
-        string sessionId, IReadOnlyList<Message> messages, CancellationToken ct = default)
+        string sessionId, IReadOnlyList<Message> messages, CancellationToken ct = default, string? stateJson = null)
     {
         Directory.CreateDirectory(_baseDir);
         FilePermissions.RestrictDirToUser(_baseDir);   // 세션 디렉토리 0700
@@ -58,7 +61,18 @@ public sealed class SessionStore
         var path = PathFor(sessionId);
         await AtomicFile.WriteAllTextAsync(path, sb.ToString(), ct).ConfigureAwait(false);
 
+        if (stateJson is not null)
+        {
+            await AtomicFile.WriteAllTextAsync(StatePathFor(sessionId), stateJson, ct).ConfigureAwait(false);
+        }
+
         EnforceRetention(sessionId);                   // 보존 정책: 상위 N개/N일 밖 정리(현재 세션 제외)
+    }
+
+    public async Task<string?> LoadStateAsync(string sessionId, CancellationToken ct = default)
+    {
+        var path = StatePathFor(sessionId);
+        return File.Exists(path) ? await File.ReadAllTextAsync(path, ct).ConfigureAwait(false) : null;
     }
 
     /// <summary>
@@ -75,7 +89,8 @@ public sealed class SessionStore
         _swept = true;
         try
         {
-            foreach (var path in Directory.EnumerateFiles(_baseDir, "*.jsonl"))
+            foreach (var path in Directory.EnumerateFiles(_baseDir, "*.jsonl").Concat(
+                         Directory.EnumerateFiles(_baseDir, "*.state.json")))
             {
                 try
                 {
@@ -128,6 +143,8 @@ public sealed class SessionStore
                     try
                     {
                         f.Delete();
+                        var state = StatePathFor(Path.GetFileNameWithoutExtension(f.Name));
+                        if (File.Exists(state)) File.Delete(state);
                     }
                     catch
                     {
@@ -180,6 +197,9 @@ public sealed class SessionStore
             {
                 File.Delete(path);
             }
+
+            var statePath = StatePathFor(sessionId);
+            if (File.Exists(statePath)) File.Delete(statePath);
 
             return true;
         }

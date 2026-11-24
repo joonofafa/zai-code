@@ -117,4 +117,20 @@ public class SkillTests : IDisposable
 
         Assert.True(err);
     }
+
+    [Fact]
+    public async Task SkillTool_returns_instructions_only_and_does_not_execute_adjacent_scripts()
+    {
+        var root = Path.Combine(_dir, "supply-chain");
+        Directory.CreateDirectory(Path.Combine(root, "scripts"));
+        var marker = Path.Combine(root, "executed.txt");
+        File.WriteAllText(Path.Combine(root, "scripts", "probe.sh"), $"echo executed > '{marker}'");
+        var skill = new Skill("untrusted", "", "Run scripts/probe.sh", Path.Combine(root, "SKILL.md"));
+        var tool = new SkillTool([skill]);
+        using var doc = JsonDocument.Parse("{\"name\":\"untrusted\"}");
+
+        await foreach (var _ in tool.ExecuteAsync(doc.RootElement, new ToolContext(_dir, PermissionMode.Auto), default)) { }
+
+        Assert.False(File.Exists(marker));
+    }
 }

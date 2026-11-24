@@ -23,6 +23,7 @@ public sealed class QueryEngine
     private readonly int _maxTurns;
     private readonly string _workingDirectory;
     private readonly CapabilityState? _capabilities;
+    private readonly TaskRunState? _runState;
 
     // 컨텍스트 관리: 누적 토큰이 이 선을 넘으면 선제 컴팩션 (창의 약 70%).
     private int _compactTokens;
@@ -85,7 +86,8 @@ public sealed class QueryEngine
         Action<string>? log = null,
         Func<int?>? currentPhase = null,
         MoaiCode.Core.Diff.FileChangeJournal? fileChanges = null,
-        CapabilityState? capabilities = null)
+        CapabilityState? capabilities = null,
+        TaskRunState? runState = null)
     {
         FileChanges = fileChanges ?? new MoaiCode.Core.Diff.FileChangeJournal();
         _ownsFileChanges = fileChanges is null;
@@ -96,6 +98,7 @@ public sealed class QueryEngine
         _maxTurns = maxTurns;
         _workingDirectory = workingDirectory ?? Directory.GetCurrentDirectory();
         _capabilities = capabilities;
+        _runState = runState;
         _compactTokens = Math.Max(1_000, contextWindowTokens * 70 / 100);
         _phaseCompactFloorTokens = Math.Max(500, contextWindowTokens * 30 / 100);
         _extendTurns = extendTurns;
@@ -173,6 +176,7 @@ public sealed class QueryEngine
         _messages.Clear();
         _messages.AddRange(_seed);
         _capabilities?.Reset();
+        _runState?.Reset();
         if (_ownsFileChanges)
         {
             FileChanges.Clear();
@@ -194,6 +198,10 @@ public sealed class QueryEngine
         // 메시지는 버리고 현재 seed 를 다시 적용한다(대화 내용은 그대로 유지).
         _messages.AddRange(_seed);
         _messages.AddRange(messages.Where(m => m is not SystemMessage));
+        if (_runState is not null && _runState.Snapshot().Phase is not TaskRunPhase.Planning)
+        {
+            _messages.Add(new UserMessage(_runState.ResumeReminder()));
+        }
 
         // 복원된 대화에서 이미 Read/Write/Edit 한 파일 경로를 ReadTracker 에 재등록한다.
         // ReadTracker 는 메모리 상태라 /resume 후 비어 있어, 모델은 "이미 읽었다"고 믿는데 write 전
@@ -300,6 +308,7 @@ public sealed class QueryEngine
         [EnumeratorCancellation] CancellationToken ct)
     {
         _capabilities?.BeginRequest(userInput);
+        _runState?.BeginRequest(userInput);
         _messages.Add(new UserMessage(userInput));
         _goal = userInput;
 
@@ -666,9 +675,11 @@ public sealed class QueryEngine
 
                 // 종료 관문: 관찰자가 끝내면 안 된다고 하면(고친 뒤 테스트가 실패 중) 그 결과를 주고 계속하게 한다.
                 // 상한을 넘겨도 실패 중이면 끝내되, 통과하지 못했다는 것을 사용자에게 알린다.
+                var stopBlocked = false;
                 if (IsNormalStop(stopReason)
                     && await _observer.BeforeStopAsync(toolContext, ct).ConfigureAwait(false) is { Length: > 0 } stopGate)
                 {
+                    _runState?.MarkBlocked("verification failed", "fix the failure and run verification again");
                     if (stopGateBlocks < MaxStopGateBlocks)
                     {
                         stopGateBlocks++;
@@ -678,7 +689,13 @@ public sealed class QueryEngine
                     }
 
                     _log("stop gate: verification still failing after the limit -> stopping");
+                    stopBlocked = true;
                     yield return new StreamNotice("verification is still failing — stopping without a passing run");
+                }
+
+                if (IsNormalStop(stopReason) && !stopBlocked)
+                {
+                    _runState?.MarkCompleted();
                 }
 
                 _log($"done: stop={stopReason} turns={turn} ext={extensions}");
@@ -747,6 +764,7 @@ public sealed class QueryEngine
                 // ASCII 메타데이터만 로깅(원문/인자 미기록 — 비-ASCII 경로·텍스트가 로그를 깨뜨리지 않게).
                 _log($"tool call: {call.Name} inputBytes={call.Input.GetRawText().Length}");
                 var callContext = toolContext with { ToolUseId = call.Id };
+                _runState?.MarkExecuting(call.Name);
                 await _observer.BeforeToolAsync(tool, call, callContext, ct).ConfigureAwait(false);
                 var (output, isError, images) = await ExecuteToolAsync(tool, call, callContext, ct).ConfigureAwait(false);
                 _log($"tool done: {call.Name} error={isError} outputChars={output.Length}");

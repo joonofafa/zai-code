@@ -747,7 +747,8 @@ public sealed class ReplApp
         // 턴이 끝날 때마다(중단 포함) 현재 대화를 세션 파일에 자동 저장.
         try
         {
-            await _ctx.Sessions.SaveAsync(_sessionId, _ctx.Engine.Messages, CancellationToken.None).ConfigureAwait(false);
+            await _ctx.Sessions.SaveAsync(_sessionId, _ctx.Engine.Messages, CancellationToken.None,
+                _ctx.CaptureSessionState?.Invoke()).ConfigureAwait(false);
         }
         catch
         {

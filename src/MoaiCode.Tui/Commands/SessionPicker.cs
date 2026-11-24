@@ -66,6 +66,8 @@ internal static class SessionPicker
             return new SlashResult(L10n.Get("session.notFound", id));
         }
 
+        var state = await ctx.Sessions.LoadStateAsync(id, ct).ConfigureAwait(false);
+        if (state is not null) ctx.RestoreSessionState?.Invoke(state);
         ctx.Engine.Restore(loaded);
 
         // 복원된 이전 대화를 화면에 다시 보여준다 (비대화형에서는 생략).

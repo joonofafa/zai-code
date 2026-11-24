@@ -70,7 +70,10 @@ public sealed record SlashContext(
     string? Theme = null,
     Action<string>? PersistTheme = null,
     // /provider: 프로바이더·키·모델 저장과 라이브 교체(Cli 가 구현). /model 의 이미지 분석 모델 저장도 여기로 간다.
-    IProviderSetup? ProviderSetup = null);
+    IProviderSetup? ProviderSetup = null,
+    // 장기 세션 재개: 대화 외 실행 단계·태스크 상태를 별도 상태 파일에 보관.
+    Func<string?>? CaptureSessionState = null,
+    Action<string>? RestoreSessionState = null);
 
 /// <summary>
 /// 슬래시 명령 실행 결과. Output은 호출측이 렌더, Quit이면 REPL 종료.

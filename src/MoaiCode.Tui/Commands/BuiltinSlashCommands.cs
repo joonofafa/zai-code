@@ -743,7 +743,7 @@ internal sealed class SaveCommand : ISlashCommand
             return new SlashResult(L10n.Get("slash.save.usage"));
         }
 
-        await ctx.Sessions.SaveAsync(args[0], ctx.Engine.Messages, ct).ConfigureAwait(false);
+        await ctx.Sessions.SaveAsync(args[0], ctx.Engine.Messages, ct, ctx.CaptureSessionState?.Invoke()).ConfigureAwait(false);
         return new SlashResult(L10n.Get("slash.save.done", args[0], ctx.Engine.Messages.Count));
     }
 }

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using MoaiCode.Config;
+using MoaiCode.Core.Agent;
 using MoaiCode.Core.Messages;
 using MoaiCode.Core.Tools;
 using MoaiCode.Persistence;
@@ -14,6 +15,7 @@ public sealed class HarnessToolObserver : IToolObserver
     private const int MaxOutput = 12000;
     private readonly Settings _settings;
     private readonly CheckpointStore _checkpoints;
+    private readonly TaskRunState? _runState;
 
     // 이번 턴에 파일 수정(Edit/Write)이 있었는지. 검증을 매 편집마다가 아니라 턴당 1회만 돌리기 위한 플래그.
     private bool _dirty;
@@ -21,10 +23,11 @@ public sealed class HarnessToolObserver : IToolObserver
     // 마지막으로 테스트가 통과한 뒤 파일 수정이 있었는지(종료 관문용).
     private bool _editedSinceGreen;
 
-    public HarnessToolObserver(Settings settings, CheckpointStore checkpoints)
+    public HarnessToolObserver(Settings settings, CheckpointStore checkpoints, TaskRunState? runState = null)
     {
         _settings = settings;
         _checkpoints = checkpoints;
+        _runState = runState;
     }
 
     public async ValueTask BeforeToolAsync(
@@ -98,6 +101,7 @@ public sealed class HarnessToolObserver : IToolObserver
         }
 
         _dirty = false;
+        _runState?.BeginVerification();
 
         var observations = new List<string>();
         if (_settings.AutoLint && !string.IsNullOrWhiteSpace(_settings.LintCommand))
@@ -114,6 +118,11 @@ public sealed class HarnessToolObserver : IToolObserver
             if (passed)
             {
                 _editedSinceGreen = false;
+                _runState?.MarkVerification(true, "passed", "continue with the next planned step");
+            }
+            else
+            {
+                _runState?.MarkVerification(false, text, "fix the failing test before completing the task");
             }
         }
 
@@ -137,13 +146,17 @@ public sealed class HarnessToolObserver : IToolObserver
             return null;
         }
 
+        _runState?.BeginVerification("run the configured test command");
         var (text, passed) = await RunVerificationAsync("test", _settings.TestCommand!, context.WorkingDirectory, ct)
             .ConfigureAwait(false);
         if (passed)
         {
             _editedSinceGreen = false;
+            _runState?.MarkVerification(true, "passed", "none");
             return null;
         }
+
+        _runState?.MarkVerification(false, text, "fix the failing test before completing the task");
 
         return "<system-reminder>\n" +
                "The task cannot be finished yet: files were edited and the test command does not pass. " +

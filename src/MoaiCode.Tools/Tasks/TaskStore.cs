@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace MoaiCode.Tools.Tasks;
 
 public enum TaskStatus { Pending, InProgress, Completed }
@@ -20,6 +22,8 @@ public sealed class TaskStore
     private readonly List<TaskItem> _items = new();
     private readonly Dictionary<int, string> _phaseTitles = new();
     private int _seq;
+
+    private sealed record PersistedState(int Sequence, IReadOnlyList<TaskItem> Items, IReadOnlyDictionary<int, string> PhaseTitles);
 
     public TaskItem Add(string subject) => AddPhased(0, subject);
 
@@ -73,6 +77,39 @@ public sealed class TaskStore
 
             _items[idx] = _items[idx] with { Status = status };
             return true;
+        }
+    }
+
+    /// <summary>장기 세션 재개용 태스크 스냅샷. 사용자 입력/모델 출력과 분리해 저장한다.</summary>
+    public string ExportState()
+    {
+        lock (_lock)
+        {
+            return JsonSerializer.Serialize(new PersistedState(_seq, _items.ToList(),
+                new Dictionary<int, string>(_phaseTitles)));
+        }
+    }
+
+    public bool ImportState(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return false;
+        try
+        {
+            var state = JsonSerializer.Deserialize<PersistedState>(json);
+            if (state is null || state.Items is null || state.PhaseTitles is null) return false;
+            lock (_lock)
+            {
+                _items.Clear();
+                _items.AddRange(state.Items.Where(t => !string.IsNullOrWhiteSpace(t.Id) && !string.IsNullOrWhiteSpace(t.Subject)));
+                _phaseTitles.Clear();
+                foreach (var pair in state.PhaseTitles) _phaseTitles[pair.Key] = pair.Value;
+                _seq = Math.Max(state.Sequence, _items.Select(t => int.TryParse(t.Id, out var n) ? n : 0).DefaultIfEmpty().Max());
+            }
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
         }
     }
 

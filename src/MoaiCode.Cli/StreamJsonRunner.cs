@@ -44,13 +44,16 @@ public static class StreamJsonRunner
     /// <param name="resumeId">주면 그 세션을 복원해 이어 간다. 없는 id 면 새 세션으로 시작한다.</param>
     public static async Task<int> RunLoopAsync(
         QueryEngine engine, StreamJsonPermissionGate? gate, CancellationToken ct,
-        SessionStore? sessions = null, string? resumeId = null)
+        SessionStore? sessions = null, string? resumeId = null,
+        Func<string?>? captureState = null, Action<string>? restoreState = null)
     {
         var sessionId = NewSessionId();
         IReadOnlyList<Message> restored = Array.Empty<Message>();
         if (sessions is not null && !string.IsNullOrEmpty(resumeId))
         {
             restored = await sessions.LoadAsync(resumeId, ct).ConfigureAwait(false);
+            var state = await sessions.LoadStateAsync(resumeId, ct).ConfigureAwait(false);
+            if (state is not null) restoreState?.Invoke(state);
             if (restored.Count > 0)
             {
                 engine.Restore(restored);
@@ -104,7 +107,8 @@ public static class StreamJsonRunner
                             if (sessions is not null)
                             {
                                 // 턴 단위 저장 — 상대(브리지·웹 UI)가 끊겨도 마지막으로 끝난 턴까지는 --resume 으로 잇는다.
-                                await sessions.SaveAsync(sessionId, engine.Messages, CancellationToken.None).ConfigureAwait(false);
+                                await sessions.SaveAsync(sessionId, engine.Messages, CancellationToken.None,
+                                    captureState?.Invoke()).ConfigureAwait(false);
                             }
                         }
                     }
