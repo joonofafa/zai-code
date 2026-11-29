@@ -232,8 +232,7 @@ public sealed class ModeAwarePermissionGate : IPermissionGate, IReadOnlyToolGate
     }
 
     private static bool IsExternalAction(ITool tool) =>
-        tool.Name.StartsWith("mcp__", StringComparison.Ordinal)
-        || tool.Name is "Upload" or "SendMessage" or "Publish" or "Deploy";
+        tool.Name.StartsWith("mcp__", StringComparison.Ordinal);
 
     // 파괴적 명령: 사람의 확인(항상 허용 없음) → 감사 로그. 사람이 없으면 거부. --ignore-confirm 은 감사 로그를 조건으로 통과.
     private async ValueTask<Decision> CriticalAsync(ITool tool, ToolUseBlock call, string reason, CancellationToken ct)

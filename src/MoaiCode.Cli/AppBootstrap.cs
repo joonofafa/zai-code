@@ -600,7 +600,7 @@ public static class AppBootstrap
                     ? text
                     : remaining <= truncationMarker.Length
                         ? truncationMarker[..remaining]
-                        : text[..(remaining - truncationMarker.Length)] + truncationMarker;
+                        : SafeHead(text, remaining - truncationMarker.Length) + truncationMarker;
                 parts.Add($"## {path}\n{included}");
                 total += included.Length;
             }
@@ -611,6 +611,23 @@ public static class AppBootstrap
         }
 
         return parts.Count == 0 ? null : string.Join("\n\n", parts);
+    }
+
+    // 지침 트렁케이션용 — 서로게이트 쌍(한글 등) 중간에서 자르면 직렬화에서 U+FFFD 로 치환된다.
+    private static string SafeHead(string text, int maxChars)
+    {
+        if (text.Length <= maxChars)
+        {
+            return text;
+        }
+
+        var end = maxChars;
+        if (end > 0 && char.IsLowSurrogate(text[end]))
+        {
+            end--;   // 쌍의 앞 절반에 걸리면 그 앞에서 자른다
+        }
+
+        return text[..end];
     }
 
     // 비대화형에서 위험 툴 자동 승인 opt-in. MOAI_YES / MOAI_APPROVE / MOAI_AUTO_APPROVE = 1/true/yes.

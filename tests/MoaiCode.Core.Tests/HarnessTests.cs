@@ -110,6 +110,21 @@ public class FileReadReminderTests : IDisposable
     [Fact]
     public async Task Read_of_script_still_appends_malware_reminder()
     {
+        File.WriteAllText(Path.Combine(_dir, "run.md"), "echo hello\n");
+        using var doc = JsonDocument.Parse("{\"path\":\"run.md\"}");
+        var output = "";
+        await foreach (var p in new FileReadTool().ExecuteAsync(doc.RootElement, new ToolContext(_dir, PermissionMode.Auto), default))
+        {
+            if (p is ToolOutput o) output += o.Text;
+        }
+
+        Assert.Contains("echo hello", output);
+        Assert.Contains("malware", output);
+    }
+
+    [Fact]
+    public async Task Read_of_code_inside_workspace_does_not_append_malware_reminder()
+    {
         File.WriteAllText(Path.Combine(_dir, "run.sh"), "echo hello\n");
         using var doc = JsonDocument.Parse("{\"path\":\"run.sh\"}");
         var output = "";
@@ -119,7 +134,7 @@ public class FileReadReminderTests : IDisposable
         }
 
         Assert.Contains("echo hello", output);
-        Assert.Contains("malware", output);
+        Assert.DoesNotContain("malware", output);
     }
 }
 

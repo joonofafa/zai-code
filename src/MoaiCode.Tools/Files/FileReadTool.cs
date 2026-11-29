@@ -171,7 +171,9 @@ public sealed class FileReadTool : ITool
         }
 
         // 일반적인 프로젝트 코드 읽기마다 긴 경고를 붙이면 GLM의 코딩 문맥을 오염시킨다.
-        // 작업 폴더 밖 파일과 실행 가능한 스크립트 계열만 비신뢰 콘텐츠 경계를 표시한다.
+        // 경계는 두 가지다: 작업 폴더 밖의 모든 파일, 그리고 마크다운처럼 실행은 안 되지만
+        // 프롬프트 주입을 실을 수 있는 콘텐츠 파일(워크스페이스 안이어도). 워크스페이스 안의
+        // 코드(.py/.ts 등)는 신뢰 경계 안이므로 경고 없이 읽는다.
         var result = sb.ToString();
         if (ShouldWarnAboutUntrustedContent(path, context.WorkingDirectory))
         {
@@ -194,8 +196,9 @@ public sealed class FileReadTool : ITool
             return true;
         }
 
-        return Path.GetExtension(fullPath).ToLowerInvariant() is
-            ".sh" or ".bash" or ".zsh" or ".ps1" or ".bat" or ".cmd" or
-            ".py" or ".pl" or ".rb" or ".js" or ".mjs" or ".cjs" or ".ts" or ".php" or ".lua";
+        // 안쪽 파일 중 프롬프트 주입 캐리어가 될 수 있는 텍스트 형식만.
+        // 실행 스크립트(.sh/.py/.ts …)는 워크스페이스 안이면 신뢰한다 — 밖에서 들여온 코드는
+        // 실행 경로(Bash·BashSecurity)가 잡는다. .txt 는 일반 산출물·로그가 대부분이라 제외.
+        return Path.GetExtension(fullPath).ToLowerInvariant() is ".md" or ".markdown" or ".rst" or ".html";
     }
 }
