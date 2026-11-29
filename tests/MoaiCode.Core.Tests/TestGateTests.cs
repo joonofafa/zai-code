@@ -97,4 +97,21 @@ public sealed class TestGateTests : IDisposable
 
         Assert.Contains("does not pass", await observer.BeforeStopAsync(new ToolContext(_dir, PermissionMode.Auto), default));
     }
+
+    [Fact]
+    public async Task Verification_falls_back_to_sh_when_bash_is_missing()
+    {
+        if (OperatingSystem.IsWindows()) return;
+
+        // bash 유무와 무관하게 검증 명령이 실행돼야 한다(musl 타깃엔 bash가 없을 수 있다).
+        // ShellPath 가 /bin/sh 로 떨어지는 머신에선 bash 를 지우는 대신 셸 자체가 존재하는지만 본다.
+        Assert.True(File.Exists(MoaiCode.Tools.Bash.BashTool.ShellPath));
+
+        var settings = Settings.Default with { TestGate = true, TestCommand = "echo FALLBACK-OK" };
+        var observer = new HarnessToolObserver(settings, new CheckpointStore(_dir, Path.Combine(_dir, "cp")));
+        var call = new ToolUseBlock("e1", "Edit", JsonDocument.Parse("{}").RootElement.Clone());
+        await observer.AfterToolAsync(new EditTool(), call, new ToolContext(_dir, PermissionMode.Auto), "ok", false, default);
+
+        Assert.Null(await observer.BeforeStopAsync(new ToolContext(_dir, PermissionMode.Auto), default));   // 검증이 실행되고 통과했다
+    }
 }

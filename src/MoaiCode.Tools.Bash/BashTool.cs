@@ -466,10 +466,12 @@ public sealed class BashTool : ITool
             return ("cmd.exe", new[] { "/c", "chcp 65001>nul & " + command + " & echo " + CwdMarker + "& cd" });
         }
 
-        var bash = File.Exists("/bin/bash") ? "/bin/bash" : "/bin/sh";
         // 명령의 종료 코드를 보존한다 — 예전엔 뒤에 붙인 printf 의 종료 코드(0)가 나가 실패한 명령도 성공으로 보고됐다.
-        return (bash, new[] { "-c", command + "\n__mate_status=$?\nprintf '" + CwdMarker + "%s\\n' \"$(pwd)\"\nexit $__mate_status" });
+        return (ShellPath, new[] { "-c", command + "\n__mate_status=$?\nprintf '" + CwdMarker + "%s\\n' \"$(pwd)\"\nexit $__mate_status" });
     }
+
+    /// <summary>유닉스 셸 경로 — bash 가 있으면 bash, 없으면(musl 등) sh. Bash 실행과 자동 검증(lint/test)이 같은 셸을 쓰게 한다.</summary>
+    public static string ShellPath => File.Exists("/bin/bash") ? "/bin/bash" : "/bin/sh";
 
     // stdout 끝의 cwd 마커를 떼어내 (정리된 출력, 새 cwd)로 반환.
     internal static (string Output, string? Cwd) ExtractCwd(string stdout)

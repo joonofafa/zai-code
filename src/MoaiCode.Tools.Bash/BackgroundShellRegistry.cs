@@ -290,7 +290,6 @@ public sealed class BackgroundShellRegistry
             return ("cmd.exe", new[] { "/c", "chcp 65001>nul & " + command });
         }
 
-        var bash = File.Exists("/bin/bash") ? "/bin/bash" : "/bin/sh";
-        return (bash, new[] { "-c", command });
+        return (BashTool.ShellPath, new[] { "-c", command });
     }
 }

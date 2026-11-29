@@ -231,7 +231,7 @@ public sealed class HarnessToolObserver : IToolObserver
     }
 
     private static string ResolveShell()
-        => OperatingSystem.IsWindows() ? "cmd.exe" : "/bin/bash";
+        => OperatingSystem.IsWindows() ? "cmd.exe" : BashTool.ShellPath;
 
     private static string Truncate(string s)
         => s.Length <= MaxOutput ? s : s[..MaxOutput] + $"\n... (truncated, {s.Length - MaxOutput} more chars)";
