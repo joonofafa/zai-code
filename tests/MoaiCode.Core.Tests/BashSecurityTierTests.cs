@@ -67,6 +67,7 @@ public sealed class BashSecurityTierTests
     [InlineData("find / | xargs rm -rf")]
     [InlineData("cat list.txt | xargs rm -rf")]
     [InlineData("systemctl stop nginx")]
+    [InlineData("kubectl apply -f deploy.yaml --dry-run=none")]
     [InlineData("ssh moai-ec2 'ls'")]
     [InlineData("scp file moai-ec2:/tmp/")]
     // 글로벌/시스템 설치 — 워크스페이스 밖 상태 변경.
@@ -109,6 +110,17 @@ public sealed class BashSecurityTierTests
     [InlineData("pnpm install")]
     [InlineData("dotnet restore")]
     [InlineData("cargo build")]
+    // 상태를 다시 읽거나 설정을 편집하는 maintenance 명령은 일반 권한 흐름으로 보낸다.
+    [InlineData("systemctl reload nginx")]
+    [InlineData("systemctl daemon-reload")]
+    [InlineData("systemctl edit nginx")]
+    [InlineData("systemctl revert nginx")]
+    [InlineData("service nginx reload")]
+    [InlineData("service nginx force-reload")]
+    // 명시적 dry-run은 클러스터 상태를 바꾸지 않는다.
+    [InlineData("kubectl apply -f deploy.yaml --dry-run=server")]
+    [InlineData("kubectl delete pod web-1 --dry-run=client")]
+    [InlineData("helm upgrade web ./chart --dry-run")]
     public void Passes_without_confirmation(string command)
     {
         Assert.True(BashSecurity.Check(command).Allowed);

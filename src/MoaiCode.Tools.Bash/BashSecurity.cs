@@ -189,6 +189,13 @@ public static class BashSecurity
             return Cluster.Read;
         }
 
+        // kubectl/helm 의 명시적 dry-run은 서버·클러스터 상태를 바꾸지 않는다.
+        // `--dry-run=none`은 실제 실행이므로 예외로 취급하지 않는다.
+        if (IsDryRun(words, at))
+        {
+            return Cluster.Read;
+        }
+
         var verb = words[at];
         var sub = words.Skip(at + 1).FirstOrDefault(a => !a.StartsWith('-'));
         if (Prog(words[0]) == "helm")
@@ -213,6 +220,29 @@ public static class BashSecurity
             _ when KubeRemoteVerbs.Contains(verb) => Cluster.Remote,
             _ => Cluster.Change,
         };
+    }
+
+    private static bool IsDryRun(IReadOnlyList<string> words, int start)
+    {
+        for (var i = start; i < words.Count; i++)
+        {
+            var word = words[i];
+            if (word == "--dry-run")
+            {
+                return true;
+            }
+
+            if (word.StartsWith("--dry-run=", StringComparison.Ordinal))
+            {
+                var value = word["--dry-run=".Length..];
+                if (value is "client" or "server" or "true")
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     // ---------- 공개 판정 ----------
@@ -542,10 +572,10 @@ public static class BashSecurity
             case "nmcli" when Has("down", "delete", "modify", "up", "reload"):
             case "route" when Has("add", "del", "delete"):
                 return "tools.bashSecurity.networkChange";
-            case "systemctl" when Has("stop", "disable", "mask", "restart", "kill", "isolate", "try-restart", "reload",
-                "reload-or-restart", "try-reload-or-restart", "daemon-reexec", "set-default", "edit", "revert",
-                "unmask", "enable", "start", "set-property", "default", "rescue", "emergency", "daemon-reload"):
-            case "service" when Has("stop", "restart", "reload", "force-reload", "start"):
+            case "systemctl" when Has("stop", "disable", "mask", "restart", "kill", "isolate", "try-restart",
+                "reload-or-restart", "try-reload-or-restart", "daemon-reexec", "set-default",
+                "unmask", "enable", "start", "set-property", "default", "rescue", "emergency"):
+            case "service" when Has("stop", "restart", "start"):
                 return "tools.bashSecurity.serviceStop";
             case "sysctl" when AnyFlag('w') || AnyFlag('p') || Has("--write", "--load", "--system") || operands.Any(a => a.Contains('=')):
             case "modprobe" when !Has("-n", "--dry-run", "--show-depends", "-c", "--showconfig"):
