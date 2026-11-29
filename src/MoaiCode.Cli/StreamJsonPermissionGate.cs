@@ -24,17 +24,20 @@ public sealed class StreamJsonPermissionGate : IPermissionGate, ICriticalConfirm
 
     private readonly Action<JsonObject> _emit;
     private readonly Action<string>? _persistAllow;
+    private readonly Action<string>? _sessionAllow;
 
     private sealed record Pending(TaskCompletionSource<bool> Tcs, string? Scope);
 
-    // 진행 중인 승인 요청: request_id → 완료 콜백(+항상허용 스코프). stdin 리더가 response 를 여기로 흘려준다.
+    // 진행 중인 승인 요청: request_id → 완료 콜백(+일반 확인 스코프). stdin 리더가 response 를 여기로 흘려준다.
     private readonly Dictionary<string, Pending> _pending = new();
     private readonly object _lock = new();
 
-    public StreamJsonPermissionGate(Action<JsonObject>? emit = null, Action<string>? persistAllow = null)
+    public StreamJsonPermissionGate(Action<JsonObject>? emit = null, Action<string>? persistAllow = null,
+        Action<string>? sessionAllow = null)
     {
         _emit = emit ?? StreamJsonRunner.Emit;
         _persistAllow = persistAllow;
+        _sessionAllow = sessionAllow;
     }
 
     public ValueTask<bool> AllowAsync(ITool tool, ToolUseBlock call, CancellationToken ct) =>
@@ -52,7 +55,7 @@ public sealed class StreamJsonPermissionGate : IPermissionGate, ICriticalConfirm
         var requestId = Guid.NewGuid().ToString("N")[..12];
         var display = ToolDisplay.ForPrompt(tool.Name, call.Input);
 
-        // "항상 허용" 스코프. 못 구하면 버튼에서 제외(스코프 없는 exact 저장은 위험하니 once/deny 만). 파괴적 명령엔 없음.
+        // 일반 확인만 스코프 선택을 허용한다. 스코프를 만들 수 없거나 파괴적이면 한 번/거부만 남긴다.
         var scope = criticalReason is null ? PermissionRule.TryScope(tool, call) : null;
 
         var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -72,6 +75,8 @@ public sealed class StreamJsonPermissionGate : IPermissionGate, ICriticalConfirm
         if (scope is not null)
         {
             req["scope"] = scope;
+            req["session_allow"] = _sessionAllow is not null;
+            req["persistent_allow"] = _persistAllow is not null;
         }
 
         if (criticalReason is not null)
@@ -134,6 +139,17 @@ public sealed class StreamJsonPermissionGate : IPermissionGate, ICriticalConfirm
         {
             case "allow":
                 p.Tcs.TrySetResult(true);
+                break;
+            case "allow_session" when p.Scope is not null && _sessionAllow is not null:
+                try
+                {
+                    _sessionAllow(p.Scope);
+                    p.Tcs.TrySetResult(true);
+                }
+                catch
+                {
+                    p.Tcs.TrySetResult(false);
+                }
                 break;
             case "allow_always" when p.Scope is not null && _persistAllow is not null:
                 try

@@ -14,10 +14,10 @@ namespace MoaiCode.Core.Tests;
 [Collection("EnvMutating")]
 public sealed class StreamJsonPermissionGateTests
 {
-    private static (StreamJsonPermissionGate Gate, List<JsonObject> Events) Make(Action<string>? persist = null)
+    private static (StreamJsonPermissionGate Gate, List<JsonObject> Events) Make(Action<string>? persist = null, Action<string>? session = null)
     {
         var events = new List<JsonObject>();
-        var gate = new StreamJsonPermissionGate(evt => events.Add(evt), persist);
+        var gate = new StreamJsonPermissionGate(evt => events.Add(evt), persist, session);
         return (gate, events);
     }
 
@@ -72,6 +72,23 @@ public sealed class StreamJsonPermissionGateTests
 
         Assert.True(await pending);
         Assert.Single(saved, s => s == req["scope"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task Allow_session_registers_scope_without_persisting_it()
+    {
+        var persisted = new List<string>();
+        var session = new List<string>();
+        var (gate, events) = Make(persisted.Add, session.Add);
+        var pending = gate.AllowAsync(new FakeTool(), BashCall("ssh moai-ec2 uptime"), CancellationToken.None);
+
+        var req = events.First(e => e["type"]!.GetValue<string>() == "permission_request");
+        Assert.True(req["session_allow"]!.GetValue<bool>());
+        gate.HandleResponse(req["request_id"]!.GetValue<string>(), "allow_session");
+
+        Assert.True(await pending);
+        Assert.Empty(persisted);
+        Assert.Single(session, s => s == req["scope"]!.GetValue<string>());
     }
 
     [Fact]

@@ -236,6 +236,7 @@
   "permission.deny": "Deny",
   "permission.alwaysSaveThis": "Always allow (save this command)",
   "permission.alwaysSaveScope": "Always allow (save) — {0}",
+  "permission.alwaysSession": "Always allow for this session — {0}",
   "permission.prompt": "Allow running tool {0}?",
   "permission.denyRule": "mate: denied — permission rule (deny)",
   "permission.confirmNeeded": "mate: this command needs confirmation — {0}",

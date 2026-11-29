@@ -209,6 +209,7 @@ public static class AppBootstrap
         // 영속 권한 규칙(Claude Code permissions.allow/deny). "항상 허용" 선택 시 여기에 저장된다.
         var rules = PermissionRules.LoadDefault(settings);
         void PersistAllow(string pattern) => rules.AddAllow(pattern);
+        void SessionAllow(string pattern) => rules.AddSessionAllow(pattern);
 
         // 확인 프롬프트(원격 실행/파괴적 명령/워크스페이스 밖 쓰기). 대화형이면 터미널 다이얼로그,
         // stream-json 영속 모드면 permission_request 이벤트 왕복, 그 외 비대화형이면 거부.
@@ -217,11 +218,11 @@ public static class AppBootstrap
         IPermissionGate? confirmer;
         if (interactive)
         {
-            confirmer = new SpectrePermissionGate(persistAllow: PersistAllow);
+            confirmer = new SpectrePermissionGate(persistAllow: PersistAllow, sessionAllow: SessionAllow);
         }
         else if (streamJsonPermissions)
         {
-            streamGate = new StreamJsonPermissionGate(StreamJsonRunner.Emit, PersistAllow);
+            streamGate = new StreamJsonPermissionGate(StreamJsonRunner.Emit, PersistAllow, SessionAllow);
             confirmer = streamGate;
         }
         else
@@ -236,7 +237,7 @@ public static class AppBootstrap
             _ when ignoreConfirm => new AutoApproveGate(),
             PermissionMode.Auto => new AutoApproveGate(),
             _ => interactive
-                ? new SpectrePermissionGate(persistAllow: PersistAllow)
+                ? new SpectrePermissionGate(persistAllow: PersistAllow, sessionAllow: SessionAllow)
                 : (headlessApprove
                     ? new AutoApproveGate()
                     : streamGate is not null ? streamGate : new DenyAllGate()),

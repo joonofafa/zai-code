@@ -414,10 +414,18 @@ public sealed class SafetyGateTests : IDisposable
 
     private static ModeAwarePermissionGate Gate(
         AgentMode mode = AgentMode.AutoAct, IPermissionGate? confirmer = null, string[]? allow = null, string[]? deny = null,
-        bool ignoreConfirm = false, string? workspace = null) =>
-        new(new AgentRuntimeState { Mode = mode, LastUserRequest = "정리해줘" }, new AutoApproveGate(), workspace ?? Path.GetTempPath(),
-            confine: false, confirmer: confirmer, classifier: new AllowAll(), rules: new PermissionRules(allow, deny),
-            ignoreConfirm: ignoreConfirm);
+        bool ignoreConfirm = false, string? workspace = null, string[]? sessionAllow = null)
+    {
+        var rules = new PermissionRules(allow, deny);
+        foreach (var pattern in sessionAllow ?? Array.Empty<string>())
+        {
+            rules.AddSessionAllow(pattern);
+        }
+
+        return new ModeAwarePermissionGate(
+            new AgentRuntimeState { Mode = mode, LastUserRequest = "정리해줘" }, new AutoApproveGate(), workspace ?? Path.GetTempPath(),
+            confine: false, confirmer: confirmer, classifier: new AllowAll(), rules: rules, ignoreConfirm: ignoreConfirm);
+    }
 
     private List<JsonElement> AuditLines() =>
         File.Exists(_auditPath)
@@ -448,6 +456,18 @@ public sealed class SafetyGateTests : IDisposable
 
         Assert.True(await gate.AllowAsync(new FakeTool("Bash"), Call("ssh moai-ec2 uptime"), default));
         Assert.Equal(0, confirmer.Critical + confirmer.Normal);
+    }
+
+    [Fact]
+    public async Task Session_allow_skips_general_confirmation_but_not_critical_confirmation()
+    {
+        var confirmer = new Confirmer(answer: false);
+        var gate = Gate(confirmer: confirmer, sessionAllow: ["Bash(ssh moai-ec2)", "Bash(systemctl restart)"]);
+
+        Assert.True(await gate.AllowAsync(new FakeTool("Bash"), Call("ssh moai-ec2 uptime"), default));
+        Assert.False(await gate.AllowAsync(new FakeTool("Bash"), Call("systemctl restart nginx"), default));
+        Assert.Equal(0, confirmer.Normal);
+        Assert.Equal(1, confirmer.Critical);
     }
 
     [Fact]

@@ -87,6 +87,17 @@ public sealed class PermissionRulesStoreTests : IDisposable
     }
 
     [Fact]
+    public void Session_allow_is_not_written_to_settings()
+    {
+        var r = new PermissionRules(path: _path);
+        r.AddSessionAllow("Bash(ssh moai-ec2)");
+
+        Assert.Equal(RuleMatch.Allow, r.Evaluate(new FakeTool("Bash"), Bash("ssh moai-ec2 uptime")));
+        Assert.Empty(r.Allow);
+        Assert.False(File.Exists(_path));
+    }
+
+    [Fact]
     public void Remove_deletes_from_both_lists()
     {
         var r = new PermissionRules(allow: new[] { "Bash(a)" }, deny: new[] { "Bash(b)" }, path: _path);

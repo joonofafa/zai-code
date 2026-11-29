@@ -110,7 +110,7 @@ public sealed class GuiPermissionGate : IPermissionGate
 ```
 
 - 일반 사용자용 문구: "이 파일을 회사 문서함에 올릴까요? — report.docx" [올리기] [취소] (허용/거부 대신).
-- "항상 허용"은 CLI와 동일하게 규칙 저장소(settings.json)로 영속 — 재질문 감소.
+- 일반 확인은 현재 세션 허용과 설정 저장 허용을 구분하고, 파괴적 명령에는 둘 다 제공하지 않는다.
 
 ### 4.3 스레딩/취소
 

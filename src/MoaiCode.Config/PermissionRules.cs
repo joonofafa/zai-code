@@ -10,6 +10,7 @@ namespace MoaiCode.Config;
 public sealed class PermissionRules : IPermissionRuleStore
 {
     private readonly List<string> _allow;
+    private readonly List<string> _sessionAllow = new();
     private readonly List<string> _deny;
     private readonly string? _path; // null 이면 영속화 생략(테스트용)
 
@@ -34,7 +35,8 @@ public sealed class PermissionRules : IPermissionRuleStore
             return RuleMatch.Deny;
         }
 
-        if (_allow.Any(p => PermissionRule.Matches(p, tool, call, allowMatch: true)))
+        if (_allow.Any(p => PermissionRule.Matches(p, tool, call, allowMatch: true))
+            || _sessionAllow.Any(p => PermissionRule.Matches(p, tool, call, allowMatch: true)))
         {
             return RuleMatch.Allow;
         }
@@ -152,6 +154,11 @@ public sealed class PermissionRules : IPermissionRuleStore
         }
     }
 
+    public void AddSessionAllow(string pattern)
+    {
+        Add(_sessionAllow, pattern);
+    }
+
     public void AddDeny(string pattern)
     {
         if (Add(_deny, pattern))
@@ -164,6 +171,7 @@ public sealed class PermissionRules : IPermissionRuleStore
     {
         var p = pattern.Trim();
         var removed = _allow.RemoveAll(x => string.Equals(x, p, StringComparison.Ordinal)) > 0;
+        removed |= _sessionAllow.RemoveAll(x => string.Equals(x, p, StringComparison.Ordinal)) > 0;
         removed |= _deny.RemoveAll(x => string.Equals(x, p, StringComparison.Ordinal)) > 0;
         if (removed)
         {
