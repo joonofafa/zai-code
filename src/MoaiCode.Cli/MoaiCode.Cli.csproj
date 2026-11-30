@@ -4,6 +4,10 @@
     <AssemblyName>mate</AssemblyName>
     <!-- Z.ai Code 1.2.0 — moai-code 에서 갈라져 나온 z.ai 전용 단일 코딩 에이전트.
          (조직 서버 연동·GUI 제거, WebSearch=Gemini grounding, stream-json 프로토콜)
+         1.6.4: 읽기전용 원격 본문 fast-path — ssh/mosh 본문이 전부 읽기 명령이면(ssh host 'uptime',
+               'cd src && git log') 분류기(LLM 왕복)·사용자 확인 없이 통과, 파괴적 본문·리다이렉트·확장·
+               중첩 ssh 는 기존 차단·확인 유지. maxTurnExtensions 설정(터 연장 한도), 한국어 답변
+               합쇼체 고정(시스템 프롬프트·리마인더), 권한 확인 문구에 읽기전용 자동통과 안내
          1.6.3: 권한 확인 분기 — "이 세션에서 항상 허용" 선택지(TUI·stream-json allow_session),
                kubectl/helm dry-run 완화, systemctl reload·daemon-reload·edit·revert 일반 확인으로 이동
          1.6.2: 코딩 하니스 정비 — GLM/vLLM 도구 호출 회귀 계약, 계획→실행→검증 상태 추적,
@@ -105,7 +109,7 @@
          1.2.0: 세션/메모리 프로젝트별 스코핑, 백그라운드 셸(run_in_background·BashOutput/KillShell),
                입력바 표시폭 클램프(한글 wrap 잔상 제거)
          1.1.0: GEMINI 키 저장소 복원, 붙여넣기 홍수 수정, 큐잉 플래시 피드백, 턴 중 Shift+Tab -->
-    <Version>1.6.3</Version>
+    <Version>1.6.4</Version>
     <!-- 멀티타깃: win-* RID 는 net10.0-windows(Office COM 툴 포함), 나머지는 net10.0. -->
     <TargetFrameworks>net10.0;net10.0-windows</TargetFrameworks>
     <!-- 크로스 게시 대상 (Linux에서 win-x64 self-contained exe 생성 가능) -->
