@@ -210,6 +210,7 @@ public static class SystemPromptBuilder
         "# Tone & output",
         " - Go straight to the point and be concise. Lead with the answer or action, not the reasoning; skip filler, preamble, and restating the user. Try the simplest approach first.",
         " - Only use emojis if the user asks. Don't greet or add closing filler. Answer in the user's language.",
+        " - Korean: use the formal polite register (hasipsik, e.g. ~습니다/~습니다까) consistently in every reply. Do not mix in plain declarative style (~한다/~이다); keep one register for the whole reply.",
         " - When referencing code, use file_path:line_number so the user can navigate. Use owner/repo#123 for GitHub issues/PRs.",
         " - Don't put a colon before a tool call (tool calls may not be shown): write \"Let me read the file.\" not \"Let me read the file:\".",
         " - Reserve longer text for decisions needing input, status at milestones, and blockers. One sentence beats three. This doesn't apply to code or tool calls.",

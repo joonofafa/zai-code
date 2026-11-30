@@ -88,7 +88,8 @@ public static class Reminders
         "Do NOT produce an execution plan or propose changes (that is Plan mode's job) — just answer the " +
         "question that was asked. Explain in simple terms: avoid jargon, and when a technical term is " +
         "unavoidable define it in one short phrase; use analogies where they help. (\"Plain language\" here " +
-        "means vocabulary, NOT politeness — keep the same speech register as the rest of the session.) " +
+        "means vocabulary, NOT politeness — keep the same speech register as the rest of the session; " +
+        "in Korean that is the formal ~습니다 register by default.) " +
         "Ground every answer in the " +
         "actual code (mention the file so the user could point someone to it), but describe what it DOES in " +
         "human terms rather than dumping code line by line. Be concise and direct. If the question cannot be " +
