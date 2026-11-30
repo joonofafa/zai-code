@@ -168,10 +168,11 @@ public sealed class RiskGateTests
     [Fact]
     public async Task Rule_tier_runs_before_the_classifier()
     {
-        // ssh 는 규칙 티어에서 이미 '확인' → 분류기를 부르지 않는다(LLM 호출 절약 + 규칙이 더 강함).
+        // ssh 원격 본문이 쓰기면 규칙 티어에서 이미 '확인' → 분류기를 부르지 않는다(LLM 호출 절약 + 규칙이 더 강함).
+        // 읽기 본문('uptime')은 2026-11-30 오탐 수정으로 자동 허용 — 별도 테스트 참고.
         var (gate, c, confirmer) = Build(new RiskVerdict(RiskDecision.Allow, "safe"), interactive: true);
 
-        Assert.True(await gate.AllowAsync(new FakeTool("Bash"), Call("ssh host uptime"), default));
+        Assert.True(await gate.AllowAsync(new FakeTool("Bash"), Call("ssh host 'systemctl restart nginx'"), default));
         Assert.Equal(0, c.Calls);
         Assert.Equal(1, confirmer!.Calls);
     }
@@ -239,6 +240,17 @@ public sealed class RiskGateTests
 
         Assert.True(await gate.AllowAsync(new FakeTool("Bash"), Call("ssh moai-ec2 'uptime'"), default));
         Assert.Equal(0, confirmer.Calls); // 확인 프롬프트가 뜨지 않는다
+    }
+
+    [Fact]
+    public async Task Read_only_remote_body_is_allowed_without_confirmation()
+    {
+        // 2026-11-30 오탐 수정: ssh 본문이 읽기뿐이면 원격 게이트를 거치지 않는다.
+        var (gate, c, confirmer) = Build(new RiskVerdict(RiskDecision.Deny, "x"), interactive: true);
+
+        Assert.True(await gate.AllowAsync(new FakeTool("Bash"), Call("ssh host 'uptime'"), default));
+        Assert.Equal(0, c.Calls);
+        Assert.Equal(0, confirmer!.Calls);
     }
 
     [Fact]

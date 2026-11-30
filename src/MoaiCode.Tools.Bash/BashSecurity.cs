@@ -157,6 +157,114 @@ public static class BashSecurity
         "exec", "rsh", "rsync", "attach", "port-forward", "proxy", "cp", "debug", "login", "logout", "project", "config", "plugin",
     };
 
+    // ---------- 원격 본문(ssh … 'cmd') 티어 ----------
+    // ShellCommand.Parse 는 ssh 원격 본문을 별도의 단순 명령들로 재귀 파싱한다(Wrappers 에 "ssh" 가 남는다).
+    // 그래서 원격 본문이 읽기뿐이면 본문의 각 명령어를 로컬 읽기와 같은 눈으로 검사할 수 있다.
+    // 본문에 파괴적 명령이 있으면 DestructiveReason 이 이미 잡는다(ssh host 'rm -rf /data').
+
+    /// <summary>원격 본문에서 상태를 바꾸지 않고 읽기만 하는 프로그램.</summary>
+    private static readonly HashSet<string> RemoteReadProgs = new(StringComparer.Ordinal)
+    {
+        // ReadOnlyCommands 와 같은 뼈대
+        "ls", "cat", "pwd", "echo", "grep", "rg", "head", "tail", "wc", "stat", "file", "which", "whoami", "date", "tree", "du", "df",
+        // 조사에 쓰는 탐색·출력 도구
+        "cd", "find", "od", "xxd", "hexdump", "readelf", "nm", "strings", "dmesg", "uname", "id", "printenv", "env", "true", "false",
+        "sort", "uniq", "cut", "tr", "column", "basename", "dirname", "realpath", "readlink", "sha256sum", "md5sum", "test", "[",
+        // 시스템 진단 읽기(쓰기 동사는 ProgramReason 이 따로 잡는다: journalctl --vacuum, modprobe -r)
+        "journalctl", "lsblk", "lscpu", "lsusb", "lspci", "lsmod", "ps", "ip", "ifconfig", "uptime", "hostname", "hostnamectl",
+        "systemctl", "sudo",
+    };
+
+    /// <summary>원격 본문에서 동사까지 읽기로 제한하는 프로그램. ssh host 'cd src && git log' 처럼.</summary>
+    private static readonly Dictionary<string, HashSet<string>> RemoteReadVerbs = new(StringComparer.Ordinal)
+    {
+        ["git"] = new(StringComparer.Ordinal) { "status", "log", "show", "diff", "ls-files", "ls-tree", "blame", "rev-list", "describe", "shortlog", "remote", "branch" },
+    };
+
+    /// <summary>
+    /// ssh/mosh 원격 본문 전체가 읽기(또는 무해한 이동)면 true. 원격 본문의 파괴적·쓰기 명령은
+    /// <see cref="DestructiveReason"/> 이 잡으므로 여기선 읽기 판정만 한다. 파싱 불가(Indirect·Expanded)면
+    /// false — 확실하지 않으면 게이트가 살아 있어야 한다.
+    /// </summary>
+    private static bool RemoteBodyIsRead(string body)
+    {
+        var seen = false;
+        foreach (var p in ShellCommand.Parse(body))
+        {
+            if (p.Wrappers.Any(w => w is "ssh" or "mosh"))
+            {
+                return false;   // 중첩 ssh — 안쪽까지 검증하지 않는다
+            }
+
+            if (p.Words.Count == 0)
+            {
+                continue;
+            }
+
+            if (p.Indirect is not null)
+            {
+                return false;
+            }
+
+            var prog = Prog(p.Words[0]);
+            if (p.Redirects.Any(r => IsWriteRedirect(r.Op)))
+            {
+                return false;
+            }
+
+            if (RemoteReadVerbs.TryGetValue(prog, out var verbs))
+            {
+                if (p.Words.Count < 2 || !verbs.Contains(p.Words[1]))
+                {
+                    return false;
+                }
+            }
+            else if (!RemoteReadProgs.Contains(prog))
+            {
+                return false;
+            }
+
+            seen = true;
+        }
+
+        return seen;
+    }
+
+    // ShellCommand.SshValueFlags 와 같은 값 플래그(거기는 private 이다).
+    private static readonly HashSet<string> SshHostValueFlags = new(StringComparer.Ordinal)
+    {
+        "-p", "-i", "-c", "-o", "-F", "-l", "-b", "-D", "-E", "-e", "-I", "-J", "-L", "-m", "-O", "-R", "-S", "-W", "-w", "-B", "-Q",
+    };
+
+    /// <summary>
+    /// <paramref name="p"/> 가 ssh/mosh 원격 실행이면 건너뛸 호스트·옵션을 제외한 원격 본문 텍스트. 아니면 null.
+    /// ShellCommand.Parse 는 본문을 이미 재귀 파싱한 조각으로 돌리므로(Wrappers 에 "ssh" 가 남는다),
+    /// 본문 텍스트는 파서와 같은 규칙으로 원본 단어에서 다시 짜맞춘다.
+    /// </summary>
+    private static string? RemoteReadHostBody(ShellCommand.Parsed p)
+    {
+        var w = p.Words;
+        if (w.Count == 0 || Prog(w[0]) is not ("ssh" or "mosh"))
+        {
+            return null;
+        }
+
+        // ssh 옵션(-p 22 등)과 값 짝을 건너뛴 첫 일반 단어가 호스트다. 값 플래그가 있으면 그 값도 건너뛴다.
+        // 호스트 뒤에도 옵션이 올 수 있다(ssh host -p 22 'cmd') — FirstOperand 는 그 뒤의 본문을 찾는다.
+        var host = ShellCommand.FirstOperand(w, 1, SshHostValueFlags);
+        if (host < 0 || host + 1 >= w.Count)
+        {
+            return null;   // 대화형 ssh(본문 없음)면 원격 셸 — 읽기로 볼 수 없다
+        }
+
+        // words 는 [ssh, host, (-p, 22, …옵션), 본문…] 순이다. FirstOperand 는 옵션을 지나 첫 일반 단어
+        // (본문 첫 조각)를 찾으므로, 본문은 host 다음부터 다시 옵션을 건너뛰어 재구성한다.
+        var body = ShellCommand.FirstOperand(w, host + 1, SshHostValueFlags);
+        var bodyStart = body < 0 ? w.Count : body;
+        return string.Join(' ', w.Skip(bodyStart));
+    }
+
+
     private static readonly HashSet<string> HelmReadVerbs = new(StringComparer.Ordinal)
     {
         "list", "ls", "status", "get", "history", "hist", "show", "inspect", "template", "search", "version",
@@ -355,6 +463,55 @@ public static class BashSecurity
         return null;
     }
 
+    /// <summary>
+    /// ssh/mosh 원격 본문이 전부 읽기인 명령(ssh host 'uptime', … 'cd src && git log')이면 true.
+    /// 권한 게이트가 이런 명령을 분류기(LLM 왕복)·확인 없이 통과시키는 근거로 쓴다.
+    /// 파괴적 본문·리다이렉트·확장·중첩 ssh 는 DestructiveReason/RemoteReason 이 여전히 잡는다.
+    /// </summary>
+    public static bool IsRemoteReadCommand(string command)
+    {
+        var cmd = command?.Trim() ?? string.Empty;
+        if (cmd.Length == 0)
+        {
+            return false;
+        }
+
+        var sawSsh = false;
+        foreach (var p in ShellCommand.Parse(cmd))
+        {
+            // ssh 출력을 로컬 파일로 받는 쓰기 리다이렉트(ssh host 'uptime' > out.txt)가 하나라도 있으면
+            // 읽기가 아니다. DestructiveReason 은 시스템 경로만 보므로 여기서 직접 거부한다.
+            if (p.Redirects.Any(r => IsWriteRedirect(r.Op)))
+            {
+                return false;
+            }
+
+            if (p.Words.Count > 0 && Prog(p.Words[0]) is "ssh" or "mosh")
+            {
+                if (RemoteReadHostBody(p) is { } body && RemoteBodyIsRead(body))
+                {
+                    sawSsh = true;
+                    continue;
+                }
+
+                return false;   // 읽기가 아닌 원격 본문 — RemoteReason 이 게이트한다
+            }
+
+            // Parse 는 후위 순회로 ssh 본문 항목을 마커보다 먼저 돌리고 Wrappers 는 마커에만 붙는다 —
+            // 본문 항목은 깊이로 구분한다(깊이 0 = 최상위 명령). 본문 안쪽은 마커의 RemoteBodyIsRead 가
+            // 본문을 다시 파싱해 검증한다(중첩 ssh·래퍼·본문 안 쓰기 리다이렉트는 본문 판정이 거부한다).
+            if (p.Depth > 0 || p.Words.Count == 0)
+            {
+                continue;
+            }
+
+            // ssh 이외의 최상위 명령이 섞여 있으면 읽기 원격 판정의 대상이 아니다(예: ls && ssh …).
+            return false;
+        }
+
+        return sawSsh;
+    }
+
     /// <summary>원격 실행·전송·클러스터 접속이면 그 사유(확인 대상, allow 규칙으로 건너뛸 수 있음). 아니면 null.</summary>
     public static string? RemoteReason(string command)
     {
@@ -371,9 +528,24 @@ public static class BashSecurity
 
         foreach (var p in ShellCommand.Parse(cmd))
         {
+            // ssh 마커 항목: words[0]=ssh, words[1]=호스트(옵션 건너뜀), 나머지=원격 본문.
+            if (p.Words.Count > 0 && Prog(p.Words[0]) is "ssh" or "mosh")
+            {
+                // 원격 본문 전체가 읽기면 원격 실행으로 게이트하지 않는다. 로컬 파일 건드리는 것도
+                // 없고(리다이렉트 있으면 읽기 판정 실패), 파괴적 본문은 DestructiveReason 이 잡는다.
+                if (RemoteReadHostBody(p) is { } body && RemoteBodyIsRead(body))
+                {
+                    continue;
+                }
+
+                return L10n.Get("tools.bashSecurity.remoteExec");
+            }
+
             if (p.Wrappers.Any(w => w is "ssh" or "mosh"))
             {
-                return L10n.Get("tools.bashSecurity.remoteExec");
+                // ssh 안쪽 명령(recurse) 각각에 도달한 경우 — 위의 마커가 이미 본문 전체를 판정했다.
+                // 마커가 본문을 읽기로 승인했으면 그 안쪽 항목은 통과, 아니면 마커에서 remoteExec 를 돌려줬다.
+                continue;
             }
 
             if (p.Wrappers.Any(w => w is "kubectl" or "oc"))

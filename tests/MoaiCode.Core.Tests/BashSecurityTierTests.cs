@@ -68,7 +68,6 @@ public sealed class BashSecurityTierTests
     [InlineData("cat list.txt | xargs rm -rf")]
     [InlineData("systemctl stop nginx")]
     [InlineData("kubectl apply -f deploy.yaml --dry-run=none")]
-    [InlineData("ssh moai-ec2 'ls'")]
     [InlineData("scp file moai-ec2:/tmp/")]
     // 글로벌/시스템 설치 — 워크스페이스 밖 상태 변경.
     [InlineData("npm install -g docx")]
@@ -121,6 +120,9 @@ public sealed class BashSecurityTierTests
     [InlineData("kubectl apply -f deploy.yaml --dry-run=server")]
     [InlineData("kubectl delete pod web-1 --dry-run=client")]
     [InlineData("helm upgrade web ./chart --dry-run")]
+    // 원격 본문이 전부 읽기면 원격 실행으로 게이트하지 않는다(2026-11-30 오탐 수정).
+    [InlineData("ssh moai-ec2 'uptime'")]
+    [InlineData("ssh moai-ec2 'cd /var/log && grep -c error app.log'")]
     public void Passes_without_confirmation(string command)
     {
         Assert.True(BashSecurity.Check(command).Allowed);

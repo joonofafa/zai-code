@@ -1234,9 +1234,10 @@ public static class ShellCommand
                         if (host > 0 && host + 1 < w.Count)
                         {
                             wrappers.Add(prog);
-                            // ssh 는 남은 단어를 공백으로 이어 원격 셸에 넘긴다.
+                            // ssh 는 남은 단어를 공백으로 이어 원격 셸에 넘긴다. 마커 항목은 ssh 단어부터
+                            // 남긴다(ssh [옵션…] host 본문) — 권한 판정이 마커 words 로 원격 실행임을 알아야 한다.
                             ParseInto(string.Join(' ', w.Skip(host + 1)), depth + 1, result, codeFromString);
-                            return w.Count;
+                            return i;
                         }
 
                         if (stdin is not null)

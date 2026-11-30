@@ -277,6 +277,7 @@ public static class AppBootstrap
             contextWindowTokens: settings.ContextWindowTokens > 0
                 ? settings.ContextWindowTokens
                 : profile.EffectiveContextWindow,
+            maxTurnExtensions: settings.MaxTurnExtensions,
             pendingTasks: () => taskStore.All().Any(t => t.Status != MoaiCode.Tools.Tasks.TaskStatus.Completed),
             maxToolResultChars: maxToolResultChars,
             harvestMemories: true,

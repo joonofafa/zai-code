@@ -341,8 +341,20 @@ public sealed class ModeAwarePermissionGate : IPermissionGate, IReadOnlyToolGate
         }
 
         var command = ReadString(call, "command");
-        return command is not null
-            && !PermissionRule.HasShellOperators(command)
+        if (command is null)
+        {
+            return false;
+        }
+
+        // ssh host 'uptime' 처럼 원격 본문이 전부 읽기면 조회와 같다 — 본문 안쪽까지 파서가
+        // 검증했으므로(파괴적·쓰기·리다이렉트면 RemoteReason/DestructiveReason 이 잡는다) 분류기를 태우지 않는다.
+        // Plan 모드는 이 판정을 파괴 판정보다 먼저 쓰므로, 파괴 사유가 없는 것까지 확인한다.
+        if (BashSecurity.IsRemoteReadCommand(command) && BashSecurity.ConfirmationReason(command) is null)
+        {
+            return true;
+        }
+
+        return !PermissionRule.HasShellOperators(command)
             && BashSecurity.IsReadOnlyCommand(command)
             && !PermissionRules.WritesOrExecutes(command.Trim());
     }

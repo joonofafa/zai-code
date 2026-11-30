@@ -42,11 +42,15 @@ public sealed class QueryEngine
     private readonly int _maxToolResultChars;
 
     // max_turns 도달 시 곧장 멈추지 않고, 압축 후 턴을 연장할 수 있는 최대 횟수.
-    private const int MaxTurnExtensions = 3;
+    // 설정(Settings.MaxTurnExtensions, MOAI_MAX_TURN_EXTENSIONS)이 없을 때의 기본값.
+    private const int DefaultMaxTurnExtensions = 3;
 
     // max_turns 도달 시 압축 후 연장할지. 메인 에이전트는 true(긴 작업 지속),
     // 서브에이전트는 false(빠른 보조 — 무한정 길어지면 안 됨).
     private readonly bool _extendTurns;
+
+    // 턴 연장 상한(설정값, 없으면 DefaultMaxTurnExtensions).
+    private readonly int _maxTurnExtensions;
 
     private readonly List<Message> _seed = new();
     private readonly List<Message> _messages = new();
@@ -80,6 +84,7 @@ public sealed class QueryEngine
         string? workingDirectory = null,
         int contextWindowTokens = 200_000,
         bool extendTurns = true,
+        int maxTurnExtensions = DefaultMaxTurnExtensions,
         Func<bool>? pendingTasks = null,
         int maxToolResultChars = 16_000,
         bool harvestMemories = false,
@@ -102,6 +107,7 @@ public sealed class QueryEngine
         _compactTokens = Math.Max(1_000, contextWindowTokens * 70 / 100);
         _phaseCompactFloorTokens = Math.Max(500, contextWindowTokens * 30 / 100);
         _extendTurns = extendTurns;
+        _maxTurnExtensions = Math.Max(0, maxTurnExtensions);
         _pendingTasks = pendingTasks;
         _maxToolResultChars = maxToolResultChars;
         _harvestMemories = harvestMemories;
@@ -356,10 +362,10 @@ public sealed class QueryEngine
             DrainReminders();
 
             // 세그먼트(maxTurns)를 소진하면, 상한 내에서 컨텍스트를 압축하고 턴을 연장한다.
-            // 그냥 멈추지 않고 긴 작업을 이어가되, 무한 루프는 MaxTurnExtensions로 막는다.
+            // 그냥 멈추지 않고 긴 작업을 이어가되, 무한 루프는 _maxTurnExtensions로 막는다.
             if (turn >= _maxTurns)
             {
-                if (!_extendTurns || extensions >= MaxTurnExtensions)
+                if (!_extendTurns || extensions >= _maxTurnExtensions)
                 {
                     _log($"max turns reached (maxTurns={_maxTurns} extensions={extensions}) -> final answer");
                     // 빈손으로 멈추지 않는다: 툴을 끄고 마지막 답변을 한 번 받아 결과를 돌려준다.
@@ -374,7 +380,7 @@ public sealed class QueryEngine
 
                 extensions++;
                 turn = 0;
-                _log($"turn limit extended ({extensions}/{MaxTurnExtensions}), compacting and continuing");
+                _log($"turn limit extended ({extensions}/{_maxTurnExtensions}), compacting and continuing");
                 await ForceCompactAsync(ct).ConfigureAwait(false);
                 _messages.Add(new UserMessage(Reminders.MaxTurnsExtended));
                 // 압축으로 희석된 원래 의도를 다시 고정 — 검증/탐색으로 표류하지 않게.

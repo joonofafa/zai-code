@@ -58,6 +58,13 @@ public sealed record Settings
     // 다단계 에이전트 작업(문서 검색→요약→생성 등)을 완주하기 충분한 기본값. 검색이 많은 모델은
     // 12로는 툴턴 예산이 모자라 마지막 쓰기 단계 전에 소진된다. MOAI_MAX_TURNS 로 조정 가능.
     public int MaxTurns { get; init; } = 40;
+
+    /// <summary>
+    /// maxTurns 소진 시 압축 후 턴을 연장할 수 있는 최대 횟수. 총 턴 예산은 maxTurns × (1 + 이 값).
+    /// 기본 3(=40×4=160턴). 긴 다단계 작업이 한도에 걸려 멈추는 것이 싫으면 올린다. MOAI_MAX_TURN_EXTENSIONS 로도 조정 가능.
+    /// 음수는 0으로 취급(연장 없음 — maxTurns 도달 시 곧장 최종 답변).
+    /// </summary>
+    public int MaxTurnExtensions { get; init; } = 3;
     public string? OutputStyle { get; init; }
     public string? LintCommand { get; init; }
     public string? TestCommand { get; init; }

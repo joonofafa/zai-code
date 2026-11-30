@@ -509,9 +509,20 @@ public class BashSecurityHardeningTests
     public void Allows_safe(string cmd)
         => Assert.True(MoaiCode.Tools.Bash.BashSecurity.Check(cmd).Allowed, cmd);
 
-    // 원격 실행/전송은 '확인 필요'(차단 아님)로 판정 — auto 모드여도 게이트로 보냄.
+    // 원격 본문 전체가 읽기인 ssh 는 확인 없이 통과(2026-11-30 오탐 수정) — 로컬 읽기와 같은 눈으로 본다.
     [Theory]
     [InlineData("ssh moai-ec2 'ls -la'")]
+    [InlineData("ssh moai-ec2 'cat /var/log/syslog | grep error'")]
+    [InlineData("ssh moai-ec2 'cd /var/log && git log --oneline -5'")]
+    [InlineData("ssh moai-ec2 'journalctl -u nginx --no-pager | tail -20'")]
+    [InlineData("ssh moai-ec2 'cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq'")]
+    [InlineData("ssh moai-ec2 'od -An -tx4 /dev/qfprom'")]
+    public void Remote_read_body_needs_no_confirmation(string cmd)
+        => Assert.False(MoaiCode.Tools.Bash.BashSecurity.NeedsConfirmation(cmd), cmd);
+
+    // 원격 실행/전송은 '확인 필요'(차단 아님)로 판정 — auto 모드여도 게이트로 보냄.
+    [Theory]
+    [InlineData("ssh moai-ec2 'rm -rf /tmp/x'")]   // 원격 본문이 쓰기면 여전히 확인
     [InlineData("scp file.txt host:/tmp/")]
     [InlineData("rsync -a ./ user@host:/srv/")]
     [InlineData("kubectl exec -it web -- sh")]   // 클러스터 조회(get·describe·logs)는 확인하지 않는다(2026-11-03), exec 는 확인

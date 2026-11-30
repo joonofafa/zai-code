@@ -144,6 +144,7 @@ public static class SettingsLoader
                     : baseline.Permission,
                 LogLevel = allowSensitive ? GetString(root, "logLevel", "log_level") ?? baseline.LogLevel : baseline.LogLevel,
                 MaxTurns = GetInt(root, "maxTurns", "max_turns") ?? baseline.MaxTurns,
+                MaxTurnExtensions = Math.Max(0, GetInt(root, "maxTurnExtensions", "max_turn_extensions") ?? baseline.MaxTurnExtensions),
                 OutputStyle = GetString(root, "outputStyle", "output_style") ?? baseline.OutputStyle,
                 LintCommand = allowAutomation
                     ? GetString(root, "lintCommand", "lint_cmd", "lintCmd") ?? baseline.LintCommand
@@ -257,6 +258,7 @@ public static class SettingsLoader
         var offline = ParseBool(Environment.GetEnvironmentVariable("MOAI_OFFLINE"));
         var sandbox = NormalizeSandbox(Environment.GetEnvironmentVariable("MOAI_SANDBOX"));
         var maxTurns = ParseInt(Environment.GetEnvironmentVariable("MOAI_MAX_TURNS"));
+        var maxTurnExtensions = ParseInt(Environment.GetEnvironmentVariable("MOAI_MAX_TURN_EXTENSIONS"));
 
         return baseline with
         {
@@ -276,6 +278,7 @@ public static class SettingsLoader
             Offline = offline ?? baseline.Offline,
             Sandbox = sandbox ?? baseline.Sandbox,
             MaxTurns = maxTurns ?? baseline.MaxTurns,
+            MaxTurnExtensions = maxTurnExtensions is { } ext ? Math.Max(0, ext) : baseline.MaxTurnExtensions,
         };
     }
 

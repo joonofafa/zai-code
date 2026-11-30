@@ -139,9 +139,8 @@ public sealed class SafetyGateTests : IDisposable
         Assert.NotNull(BashSecurity.DestructiveReason(cmd));
 
     [Theory]
-    [InlineData("ssh prod uptime")]
-    [InlineData("/usr/bin/ssh prod uptime")]
-    [InlineData("(ssh prod uptime)")]
+    // 원격 본문이 읽기가 아니거나(top 은 읽기 목록 밖) 클러스터 접속이면 원격 티어가 잡는다.
+    [InlineData("/usr/bin/ssh prod 'top -b -n1'")]
     [InlineData("kubectl exec -it web -- sh")]
     [InlineData("oc rsh web-1")]
     [InlineData("helm repo add internal http://charts.local")]
@@ -149,6 +148,15 @@ public sealed class SafetyGateTests : IDisposable
     {
         Assert.Null(BashSecurity.DestructiveReason(cmd));
         Assert.NotNull(BashSecurity.RemoteReason(cmd));
+    }
+
+    [Theory]
+    [InlineData("(ssh prod uptime)")]   // 괄호로 싸도 읽기 원격 본문은 게이트하지 않는다(2026-11-30)
+    [InlineData("ssh prod 'cat /etc/os-release'")]
+    public void Read_only_remote_body_is_not_remote_gating(string cmd)
+    {
+        Assert.Null(BashSecurity.DestructiveReason(cmd));
+        Assert.Null(BashSecurity.RemoteReason(cmd));
     }
 
     [Theory]
