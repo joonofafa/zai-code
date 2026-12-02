@@ -1,58 +1,52 @@
-# MoAI Code 로컬라이제이션 가이드
+# 로컬라이제이션 가이드
 
-## 목표
+CLI/TUI 가 같은 언어 설정과 문자열 카탈로그를 공유한다. 지원 언어는 영어(`en`, 기본)와 한국어(`ko`)다.
 
-CLI/TUI/GUI가 동일한 언어 설정과 문자열 카탈로그를 사용하도록 만드는 것이 목적입니다. 첫 지원 언어는 한국어(`ko`)와 영어(`en`)입니다.
-
-`Directory.Build.props`가 `InvariantGlobalization=true`를 사용하므로 `CurrentUICulture`나 위성 어셈블리 전환에 의존하지 않습니다. `MoaiCode.Localization`이 명시적 언어 코드와 임베드 JSON 카탈로그를 사용합니다.
+`Directory.Build.props` 가 `InvariantGlobalization=true` 를 강제하므로 `CurrentUICulture` 나 위성 어셈블리 전환에 의존하지 않는다. `MoaiCode.Localization` 이 명시적 언어 코드와 임베드 JSON 카탈로그를 사용한다.
 
 ## 구성
 
 ```text
-SettingsLoader
-  language / locale / uiLanguage
-  MOAI_LANGUAGE
+SettingsLoader                         language / locale / uiLanguage / ui_language  (settings.json)
+                                       MOAI_LANGUAGE                                   (env, 우선)
         │
         ▼
-MoaiCode.Localization.L10n
-  NormalizeLanguage
-  SetLanguage
-  Get / GetForLanguage
+MoaiCode.Localization.L10n             NormalizeLanguage · SetLanguage · Get / GetForLanguage
         │
-        ├── CLI 도움말과 출력
-        ├── TUI 슬래시 명령
-        └── GUI ViewModel 바인딩
+        ├── CLI 도움말과 출력 (moai language)
+        └── TUI 슬래시 명령 (/language)
 ```
 
-- 기본 언어: `ko`
+- 기본 언어: `en`
 - 폴백 순서: 선택 언어 → `en` → 리소스 키 자체
-- 지역 코드: `ko-KR`, `en_US`처럼 입력해도 `ko`, `en`으로 정규화
-- 런타임 선택: `moai language en`, `/language en`, GUI 설정의 표시 언어
-- 영속화: `~/.moai/settings.json`의 `language`
-- 일시적 오버라이드: `MOAI_LANGUAGE=en`
+- 지역 코드: `ko-KR`, `en_US` 처럼 입력해도 `ko`, `en` 으로 정규화
+- 영속화: `~/.mate/settings.json` 의 `language`
+- 런타임 선택: `moai language en` 또는 `/language ko` (`/language list` 로 지원 목록)
+- 일시적 오버라이드: `MOAI_LANGUAGE=ko`
+
+소스의 사용자 노출 문자열은 **영어로 작성**한다(하드코딩 한글 금지). 한국어는 `ko.json` 번역 레이어다.
 
 ## 문자열 키 규칙
-
-키는 화면 계층과 의미를 함께 표현합니다.
 
 ```text
 cli.<command>.<purpose>
 slash.<command>.<purpose>
-gui.<view>.<purpose>
 common.<purpose>
 ```
 
-문장 자체를 키로 사용하지 않습니다. 같은 한국어 문장이라도 화면에서 의미가 다르면 별도 키를 사용합니다. 자리표시는 `{0}`, `{1}` 형식을 사용하며 `L10n.Get("key", value)`로 전달합니다.
+문장 자체를 키로 사용하지 않는다. 같은 의미라도 화면·맥락이 다르면 별도 키를 쓴다. 자리표시는 `{0}`, `{1}` 형식이고 `L10n.Get("key", value)` 로 전달한다.
+
+`en.json` 이 base 카탈로그고 **`ko.json` 은 `en.json` 과 키가 완전히 일치해야 한다** — `LocalizationTests` 가 두 카탈로그의 키 집합을 비교한다. 키를 추가할 때는 두 파일에 함께 넣는다.
 
 ## 새 언어 추가
 
-1. `src/MoaiCode.Localization/Resources/<code>.json`을 추가합니다.
-2. `L10n.LanguageList`에 언어 코드와 고유 표시명을 추가합니다.
-3. 기존 `en.json` 키를 기준으로 모든 항목을 번역합니다.
-4. `LocalizationTests`에 코드 정규화와 대표 문자열 검증을 추가합니다.
-5. CLI 도움말, `/language list`, GUI 설정 선택기에서 노출되는지 확인합니다.
+1. `src/MoaiCode.Localization/Resources/<code>.json` 을 추가한다(`EmbeddedResource`).
+2. `L10n.LanguageList` 에 언어 코드와 고유 표시명을 추가한다.
+3. 기존 `en.json` 키를 기준으로 모든 항목을 번역한다.
+4. `LocalizationTests` 에 코드 정규화와 대표 문자열 검증을 추가한다.
+5. `moai language`·`/language list` 에서 노출되는지 확인한다.
 
-리소스 파일은 `EmbeddedResource`이므로 self-contained 단일 파일 게시에도 포함됩니다.
+리소스는 임베드되므로 self-contained 단일 파일 게시에도 포함된다.
 
 ## 코드에서 사용하는 방법
 
@@ -62,35 +56,25 @@ using MoaiCode.Localization;
 Console.WriteLine(L10n.Get("cli.auth.saved", credentialName));
 ```
 
-GUI XAML은 현재 ViewModel의 로컬라이즈된 속성에 바인딩합니다. 언어가 런타임에 바뀌는 화면은 관련 속성에 `PropertyChanged`를 발생시켜야 합니다.
+전역 언어를 바꾸지 않고 특정 언어 문자열만 필요하면 `L10n.GetForLanguage("ko", key)` 를 쓴다(테스트·미리보기).
 
 ## 번역 대상과 비대상
 
-우선 번역 대상:
+번역 대상:
 
-- CLI 도움말, 로그인·프록시 메시지
+- CLI 도움말, 프로바이더·프록시 메시지
 - TUI 상태·오류·권한·슬래시 명령 설명
-- GUI XAML 라벨, 버튼, 상태·오류 메시지
 - 사람이 읽는 문서 툴 결과
 
-기본적으로 번역하지 않는 항목:
+번역하지 않는 항목:
 
 - 명령어 이름(`/language`, `run`)과 옵션 이름
 - 툴 이름, JSON 필드, MCP 프로토콜 값
 - 로그 검색에 사용하는 안정적인 오류 코드
 - LLM 시스템 프롬프트와 툴 스키마 설명
 
-LLM에 전달되는 텍스트는 UI 문자열과 성격이 다릅니다. 모델 동작과 토큰 비용에 영향을 줄 수 있으므로 UI 번역과 분리해 별도 정책으로 다룹니다.
+로그(`MoaiLog` → `~/.mate/logs/mate.log`)는 항상 영어 ASCII 다. LLM 에 전달되는 텍스트는 UI 문자열과 성격이 달라 UI 번역과 분리해 다룬다.
 
-## 현재 이관 범위
+## System.CommandLine 기본 문구
 
-기반 작업에서 다음 경로를 이관했습니다.
-
-- CLI의 명령·인자·옵션 도움말과 일부 공통 출력
-- `language` CLI 명령과 `/language` 슬래시 명령
-- 주요 TUI 슬래시 명령 설명
-- GUI의 현재 인라인 설정 패널과 레거시 설정 창
-
-로그인, 조직 검색, 도구 결과, 메인 채팅 화면에는 아직 하드코딩 문자열이 남아 있습니다. 이후에는 기능 변경과 섞지 않고 화면 또는 파일 단위로 카탈로그를 확장합니다.
-
-System.CommandLine이 자체 생성하는 `Usage`, `Options`, 기본 도움말 문구는 현재 프레임워크 기본 언어를 사용합니다. 애플리케이션이 제공하는 명령·인자·옵션 설명은 카탈로그로 전환되었으며, 프레임워크 기본 문구의 완전한 번역은 사용자 정의 도움말 빌더 도입 단계에서 처리합니다.
+System.CommandLine 이 자체 생성하는 `Usage`, `Options`, 기본 도움말 문구는 프레임워크 기본 언어를 따른다. 애플리케이션이 제공하는 명령·인자·옵션 설명은 카탈로그로 전환되어 있으며, 프레임워크 기본 문구의 완전한 번역은 사용자 정의 도움말 빌더 도입 단계에서 처리한다.

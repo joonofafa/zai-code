@@ -1,6 +1,6 @@
-# moai-code 로컬 청킹 기능 — 서버팀 연동 가이드
+# moai-code 로컬 청킹 — 외부 임베딩 파이프라인 연동 가이드
 
-> 대상: open-moai / 임베딩 파이프라인 담당. 목적: moai-code(CLI)가 만드는 로컬 청크 구조를 이해하고,
+> 대상: 임베딩 파이프라인 담당. 목적: moai-code(CLI)가 만드는 로컬 청크 구조를 이해하고,
 > **외부 임베딩 파이프라인이 붙일 부분(`.vec` + `vectors.json`)의 계약**을 정확히 맞추기 위함.
 > 관련 스펙: [`CHUNK_VEC_FORMAT.md`](./CHUNK_VEC_FORMAT.md) (벡터 파일 포맷의 최종 근거).
 
@@ -9,17 +9,16 @@
 ## 1. 개요
 
 기업 사용자의 **PC / 회사 공유 폴더**에 있는 문서를 미리 청킹해두고, moai-code CLI로 그 청크(및
-외부에서 붙인 벡터)를 가져가는 **완전 로컬·오프라인** 파이프라인이다. 서버(open-moai)의 문서함/RAG와는
-독립적이며, 네트워크 없이 동작한다.
+외부에서 붙인 벡터)를 가져가는 **완전 로컬·오프라인** 파이프라인이다. 서버 연동이나 네트워크 없이 동작한다.
 
 역할 분담이 핵심이다:
 
 | 주체 | 하는 일 | 소유 파일 |
 |---|---|---|
 | **moai-code (CLI)** | 문서 텍스트 추출 → 청킹 → 로컬 저장, 청크 가져오기, 벡터 코사인 검색(계산만) | `manifest.json`, `*.jsonl` |
-| **임베딩 파이프라인 (서버팀)** | 청크 텍스트를 임베딩 → 벡터 파일 생성, 정합성 유지 | `vectors.json`, `*.vec` |
+| **임베딩 파이프라인 (외부)** | 청크 텍스트를 임베딩 → 벡터 파일 생성, 정합성 유지 | `vectors.json`, `*.vec` |
 
-moai-code 는 **임베딩을 하지 않는다**(self-contained 바이너리에 모델 없음). 서버팀 파이프라인이
+moai-code 는 **임베딩을 하지 않는다**(self-contained 바이너리에 모델 없음). 외부 파이프라인이
 벡터를 생성해 사이드카에 넣으면, moai-code 의 `ChunkSearch` 가 그걸 읽어 **오프라인 코사인 top-K** 를
 계산한다. 질의(query) 임베딩도 CLI 밖에서 같은 모델로 계산해 넘겨줘야 한다.
 
@@ -31,7 +30,7 @@ moai-code 는 **임베딩을 하지 않는다**(self-contained 바이너리에 �
 공유폴더/문서들 ─(ChunkBuild)→ .moai-chunks/manifest.json + *.jsonl   [moai 소유: 텍스트 청크]
                                      │
               (임베딩 파이프라인)     ▼
-                          .moai-chunks/vectors.json + *.vec           [서버팀 소유: 벡터]
+                          .moai-chunks/vectors.json + *.vec           [임베딩 파이프라인 소유: 벡터]
                                      │
    질의텍스트 ─(파이프라인 임베딩)→ queryVector ─(ChunkSearch)→ 코사인 top-K 청크
 ```
@@ -49,9 +48,9 @@ moai-code 는 **임베딩을 하지 않는다**(self-contained 바이너리에 �
 ```
 <공유폴더>/.moai-chunks/
   manifest.json          # moai 소유 — 청킹 메타(증분 판단 포함)
-  vectors.json           # 서버팀 소유 — 임베딩 메타
+  vectors.json           # 임베딩 파이프라인 소유 — 임베딩 메타
   report.docx.jsonl      # moai 소유 — 청크 텍스트
-  report.docx.vec        # 서버팀 소유 — 청크 벡터
+  report.docx.vec        # 임베딩 파이프라인 소유 — 청크 벡터
   sub/plan.xlsx.jsonl    # 하위폴더 구조를 미러링(충돌 방지)
   sub/plan.xlsx.vec
 ```
@@ -97,7 +96,7 @@ moai-code 는 **임베딩을 하지 않는다**(self-contained 바이너리에 �
 
 ---
 
-## 5. 서버팀이 만들 파일 (임베딩 파이프라인 계약)
+## 5. 임베딩 파이프라인이 만들 파일 (계약)
 
 > 최종 근거는 [`CHUNK_VEC_FORMAT.md`](./CHUNK_VEC_FORMAT.md). 아래는 요약.
 
@@ -157,7 +156,7 @@ np.asarray(vecs, dtype='<f4').tofile('.moai-chunks/report.docx.vec')
 
 ---
 
-## 8. 증분(incremental) 규칙 — 서버팀 참고
+## 8. 증분(incremental) 규칙 — 임베딩 파이프라인 참고
 
 - `ChunkBuild` 는 `manifest.json` 의 `size`+`mtime` 이 **그대로면 그 문서를 다시 청킹하지 않는다**(스킵).
 - `chunkSize`/`overlap` 이 바뀌거나 `force:true` 면 전체 재청킹.
@@ -186,7 +185,7 @@ np.asarray(vecs, dtype='<f4').tofile('.moai-chunks/report.docx.vec')
 | `ChunkFetch` | 읽기 | 디렉토리→개요, 파일/`source`→청크 순서대로(랭킹 없음). `offset`/`limit`. |
 | `ChunkSearch` | 읽기 | `queryVector`(또는 `queryVectorFile`) → 코사인 top-K. `topK`, `source` 필터. |
 
-- `ChunkSearch` 는 **오프라인 계산만** 한다. 질의 벡터는 호출자(파이프라인/서버)가 같은 `embModel` 로
+- `ChunkSearch` 는 **오프라인 계산만** 한다. 질의 벡터는 호출자(파이프라인)가 같은 `embModel` 로
   미리 계산해 넘긴다(인라인 배열 또는 float32 `.vec` 단일행 파일).
 - 청크·검색 결과의 **본문은 신뢰불가 경계(`<system-reminder>`)로 감싸** LLM 프롬프트 인젝션을 방어한다.
 
@@ -202,7 +201,7 @@ ChunkBuild  path="/mnt/share/규정"  recursive=true
 # 2) (파이프라인) 각 *.jsonl 읽어 임베딩 → *.vec + vectors.json 작성
 #    - manifest 의 source 를 그대로 사용, chunks 수 일치, dim/embModel 고정
 
-# 3) (파이프라인/서버) 질의 "연차 규정" 을 같은 모델로 임베딩 → queryVector
+# 3) (파이프라인) 질의 "연차 규정" 을 같은 모델로 임베딩 → queryVector
 # 4) (CLI) 검색
 ChunkSearch path="/mnt/share/규정"  queryVector=[...]  topK=5
    → 코사인 상위 5개 청크(문서·인덱스·점수·텍스트)

@@ -106,13 +106,17 @@ public static class ProviderCatalog
 /// <summary>지금 대화에 쓰는 프로바이더 접속 정보. 해석은 Config 의 ProviderResolver 가 한다.</summary>
 /// <param name="VisionModel">이미지 분석 모델. null 이면 이미지 분석을 쓰지 않는다.</param>
 /// <param name="ContextWindow">모델의 컨텍스트 창(토큰). null 이면 프로바이더 기본값.</param>
+/// <param name="UsesClaudeOAuth">Claude 를 구독 OAuth 토큰(ApiKey 에 액세스 토큰)으로 쓰는지. false 면 API 키.</param>
+/// <param name="UsesCodexOAuth">OpenAI 를 ChatGPT 구독(OAuth) 토큰으로 쓰는지(Responses API). false 면 API 키.</param>
 public sealed record ProviderProfile(
     ProviderKind Kind,
     string? BaseUrl,
     string? ApiKey,
     string? Model,
     string? VisionModel,
-    int? ContextWindow = null)
+    int? ContextWindow = null,
+    bool UsesClaudeOAuth = false,
+    bool UsesCodexOAuth = false)
 {
     /// <summary>컴팩션 기준이 될 컨텍스트 창. z.ai 는 모델별 표, 그 밖은 저장값 → 프로바이더 기본값.</summary>
     public int EffectiveContextWindow =>

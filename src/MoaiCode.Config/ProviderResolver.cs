@@ -1,4 +1,5 @@
 using MoaiCode.Core;
+using MoaiCode.Providers.OpenAi;
 
 namespace MoaiCode.Config;
 
@@ -40,6 +41,24 @@ public static class ProviderResolver
         }
 
         var chosen = NonEmpty(modelOverride) ?? model;
+
+        // Claude 구독(OAuth) 로그인: 저장된 선택 + 토큰이 있어야 성립한다. 토큰이 없으면(로그아웃·만료) API 키로 돌아간다.
+        var claudeOAuth = kind == ProviderKind.Anthropic && saved?.ClaudeOAuth == true
+                          && !string.IsNullOrEmpty(credentials.Get(ClaudeOAuthStore.CredentialKey));
+        if (claudeOAuth)
+        {
+            key = "oauth";   // ApiKey 자리 — 실제 토큰은 요청 시점에 ClaudeOAuthStore 가 공급한다.
+        }
+
+        // ChatGPT 구독(Codex OAuth): Responses API 고정 주소로 간다. 토큰이 없으면 API 키로 돌아간다.
+        var codexOAuth = kind == ProviderKind.OpenAI && saved?.CodexOAuth == true
+                         && !string.IsNullOrEmpty(credentials.Get(CodexOAuthStore.CredentialKey));
+        if (codexOAuth)
+        {
+            baseUrl = CodexResponsesChatModel.ResponsesUrl;
+            key = "oauth";
+        }
+
         return new ProviderProfile(
             kind,
             baseUrl,
@@ -47,7 +66,9 @@ public static class ProviderResolver
             chosen,
             NonEmpty(vision),   // 빈 문자열 = 이미지 분석 사용 안 함
             // 저장된 창 크기는 그 모델의 것이다 — --model 로 다른 모델을 쓰면 기본값으로.
-            string.Equals(chosen, saved?.Model, StringComparison.Ordinal) ? saved?.ContextWindow : null);
+            string.Equals(chosen, saved?.Model, StringComparison.Ordinal) ? saved?.ContextWindow : null,
+            UsesClaudeOAuth: claudeOAuth,
+            UsesCodexOAuth: codexOAuth);
     }
 
     private static string? NonEmpty(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();

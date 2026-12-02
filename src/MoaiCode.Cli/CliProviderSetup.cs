@@ -1,7 +1,11 @@
+using System.Net;
+using System.Text;
 using System.Text.Json.Nodes;
 using MoaiCode.Config;
 using MoaiCode.Core;
+using MoaiCode.Localization;
 using MoaiCode.Providers;
+using MoaiCode.Providers.OpenAi;
 using MoaiCode.Tui.Commands;
 
 namespace MoaiCode.Cli;
@@ -21,6 +25,17 @@ internal sealed class CliProviderSetup(
     // 마지막 모델 목록 조회가 알려 준 모델별 컨텍스트 창 — Apply·SetModel 이 고른 모델의 값을 찾는다.
     private IReadOnlyDictionary<string, int> _windows = new Dictionary<string, int>();
 
+    private readonly ClaudeOAuthStore oauth = new(credentials);
+    private readonly CodexOAuthStore codexOauth = new(credentials);
+
+    // ChatGPT 구독 모델의 컨텍스트 창 — 구독자 모델 목록은 창 크기를 알려 주지 않아 Codex CLI 의 캐시(2026-12) 값으로 쓴다.
+    private static readonly IReadOnlyDictionary<string, int> CodexContextWindows = new Dictionary<string, int>(StringComparer.Ordinal)
+    {
+        ["gpt-6.2-sol"] = 500_000, ["gpt-6.1-terra"] = 500_000, ["gpt-6.1-sol"] = 500_000,
+        ["gpt-6.2-astra"] = 272_000, ["gpt-6-astra"] = 272_000, ["gpt-6-sol"] = 272_000, ["gpt-6-luna"] = 272_000,
+        ["gpt-5.6-sol"] = 272_000, ["gpt-5.6-terra"] = 272_000, ["gpt-5.6-luna"] = 272_000,
+    };
+
     public ProviderProfile Current => ActiveProvider.Current;
 
     public int? FixedContextWindow => fixedContextWindow;
@@ -36,9 +51,170 @@ internal sealed class CliProviderSetup(
     public bool HasStoredKey(ProviderKind kind)
         => !string.IsNullOrEmpty(credentials.Get(ProviderCatalog.KeyName(kind)));
 
+    public bool HasClaudeOAuth => oauth.IsLoggedIn;
+
+    public bool HasCodexOAuth => codexOauth.IsLoggedIn;
+
+    /// <summary>
+    /// ChatGPT 구독 로그인. Codex 콜백은 localhost:1455 고정이라 로컬 HttpListener 로 받는다(코드 붙여넣기 불가).
+    /// 리스너는 다른 Codex 인스턴스가 이미 쓰고 있을 수 있다 — 그때는 실패 메시지로 돌아간다.
+    /// </summary>
+    public async Task<string> LoginCodexAsync(Action<string> openUrl, CancellationToken ct)
+    {
+        var pkce = CodexOAuth.NewPkce();
+        var state = CodexOAuth.NewState();
+        var prefix = new Uri(CodexOAuth.RedirectUrl).GetLeftPart(UriPartial.Authority);
+        HttpListener listener;
+        try
+        {
+            listener = new HttpListener();
+            listener.Prefixes.Add(prefix + "/");
+            listener.Start();
+        }
+        catch (HttpListenerException ex)
+        {
+            return L10n.Get("slash.provider.codex.callbackBusy", ex.Message);
+        }
+
+        using (listener)
+        {
+            try
+            {
+                openUrl(CodexOAuth.BuildAuthorizeUrl(pkce, state));
+                var ctxTask = listener.GetContextAsync();
+                var done = await Task.WhenAny(ctxTask, Task.Delay(TimeSpan.FromMinutes(10), ct)).ConfigureAwait(false);
+                if (done != ctxTask)
+                {
+                    return L10n.Get("slash.provider.codex.loginCancelled");
+                }
+
+                var ctx = await ctxTask.ConfigureAwait(false);
+                var query = ctx.Request.Url?.Query ?? string.Empty;
+                var code = QueryValue(query, "code");
+                var returnedState = QueryValue(query, "state");
+                var ok = code is not null && returnedState == state;
+                var body = ok
+                    ? "<html><body><p>Login complete. You can close this window.</p></body></html>"
+                    : "<html><body><p>Login failed (missing code or state mismatch).</p></body></html>";
+                var buffer = Encoding.UTF8.GetBytes(body);
+                ctx.Response.ContentType = "text/html; charset=utf-8";
+                ctx.Response.ContentLength64 = buffer.Length;
+                await ctx.Response.OutputStream.WriteAsync(buffer, ct).ConfigureAwait(false);
+                ctx.Response.Close();
+                if (!ok)
+                {
+                    return L10n.Get("slash.provider.codex.loginFailed", "callback missing code or state mismatch");
+                }
+
+                await codexOauth.LoginAsync(code, pkce, ct).ConfigureAwait(false);
+                return L10n.Get("slash.provider.codex.loginOk");
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested && ex is not OperationCanceledException)
+            {
+                return L10n.Get("slash.provider.codex.loginFailed", ex.Message);
+            }
+        }
+    }
+
+    private static string? QueryValue(string query, string name)
+    {
+        foreach (var part in query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var kv = part.Split('=', 2);
+            if (kv.Length == 2 && kv[0] == name)
+            {
+                return Uri.UnescapeDataString(kv[1]);
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>PKCE 로그인 시작. 반환 URL 을 브라우저로 연다 — 사용자가 로그인하면 코드가 표시된다.</summary>
+    public (string Url, object Handle) StartClaudeLogin()
+    {
+        var pkce = ClaudeOAuth.NewPkce();
+        return (ClaudeOAuth.BuildAuthorizeUrl(pkce, ClaudeOAuth.NewState()), pkce);
+    }
+
+    /// <summary>로그인 코드를 토큰으로 교환·저장. 실패하면 예외(메시지가 이유).</summary>
+    public Task CompleteClaudeLoginAsync(object handle, string code, CancellationToken ct)
+        => handle is ClaudeOAuth.Pkce pkce
+            ? oauth.LoginAsync(code, pkce, ct)
+            : Task.FromException(new InvalidOperationException(L10n.Get("providers.claudeOAuth.noLoginHandle")));
+
+    /// <summary>저장된 구독 토큰을 지운다. 다음 요청부터는 API 키(있으면) 또는 Echo.</summary>
+    public void LogoutClaude()
+    {
+        oauth.Logout();
+        SettingsWriter.SetProvider(ProviderCatalog.Id(ProviderKind.Anthropic), new Dictionary<string, JsonNode?>
+        {
+            ["claudeOAuth"] = null,   // null = 필드 삭제
+        });
+        if (Current.Kind == ProviderKind.Anthropic && Current.UsesClaudeOAuth)
+        {
+            var apiKey = credentials.Get(ProviderCatalog.KeyName(ProviderKind.Anthropic));
+            ActiveProvider.Current = Current with
+            {
+                UsesClaudeOAuth = false,
+                ApiKey = string.IsNullOrWhiteSpace(apiKey) ? null : apiKey,
+            };
+            model.Inner = ProviderFactory.Create(ActiveProvider.Current, out _);
+        }
+    }
+
+    /// <summary>저장된 ChatGPT 구독 토큰을 지운다. 다음 요청부터는 API 키(있으면) 또는 Echo.</summary>
+    public void LogoutCodex()
+    {
+        codexOauth.Logout();
+        SettingsWriter.SetProvider(ProviderCatalog.Id(ProviderKind.OpenAI), new Dictionary<string, JsonNode?>
+        {
+            ["codexOAuth"] = null,
+        });
+        if (Current.Kind == ProviderKind.OpenAI && Current.UsesCodexOAuth)
+        {
+            var apiKey = credentials.Get(ProviderCatalog.KeyName(ProviderKind.OpenAI));
+            ActiveProvider.Current = Current with
+            {
+                UsesCodexOAuth = false,
+                BaseUrl = ProviderCatalog.NormalizeBaseUrl(ProviderKind.OpenAI, null) ?? ProviderCatalog.DefaultBaseUrl(ProviderKind.OpenAI),
+                ApiKey = string.IsNullOrWhiteSpace(apiKey) ? null : apiKey,
+            };
+            model.Inner = ProviderFactory.Create(ActiveProvider.Current, out _);
+        }
+    }
+
     public async Task<(IReadOnlyList<string> Models, string? Error)> ListModelsAsync(
         ProviderProfile candidate, CancellationToken ct)
     {
+        // 구독 후보는 ApiKey 자리에 진짜 액세스 토큰을 넣어 조회한다(만료면 저장소가 갱신한다).
+        if (candidate.UsesClaudeOAuth)
+        {
+            var token = await oauth.AccessTokenProvider(forceRefresh: false, ct).ConfigureAwait(false);
+            if (token is null)
+            {
+                return ([], L10n.Get("providers.claudeOAuth.loginRequired"));
+            }
+
+            candidate = candidate with { ApiKey = token };
+        }
+
+        // ChatGPT 구독(Codex): Responses API 의 모델 목록. 토큰이 없으면(로그아웃) 실패로 돌아간다.
+        if (candidate.UsesCodexOAuth)
+        {
+            var tokens = await codexOauth.TokensProvider(forceRefresh: false, ct).ConfigureAwait(false);
+            if (tokens is null)
+            {
+                return ([], L10n.Get("providers.codexOAuth.loginRequired"));
+            }
+
+            var listed = await new CodexResponsesChatModel(
+                new HttpClient { Timeout = TimeSpan.FromSeconds(30) }, candidate.Model ?? "gpt-5.6-sol", codexOauth.TokensProvider)
+                .ListModelsAsync(ct).ConfigureAwait(false);
+            _windows = CodexContextWindows;
+            return (listed, null);
+        }
+
         var result = await ModelDirectory.ListAsync(candidate, ct).ConfigureAwait(false);
         _windows = result.ContextWindows ?? new Dictionary<string, int>();
         return (result.Models, result.Error);
@@ -59,6 +235,18 @@ internal sealed class CliProviderSetup(
         if (profile.Kind == ProviderKind.Vllm)
         {
             fields["baseUrl"] = profile.BaseUrl;
+        }
+
+        // Claude 인증 방식: 구독이면 true, API 키면 필드를 지운다(null). 다른 프로바이더는 건드리지 않는다.
+        if (profile.Kind == ProviderKind.Anthropic)
+        {
+            fields["claudeOAuth"] = profile.UsesClaudeOAuth ? JsonValue.Create(true) : null;
+        }
+
+        // OpenAI 인증 방식: ChatGPT 구독(Codex)이면 true, API 키면 필드를 지운다(null).
+        if (profile.Kind == ProviderKind.OpenAI)
+        {
+            fields["codexOAuth"] = profile.UsesCodexOAuth ? JsonValue.Create(true) : null;
         }
 
         SettingsWriter.SetProvider(ProviderCatalog.Id(profile.Kind), fields, activate: true);

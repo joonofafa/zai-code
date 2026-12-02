@@ -18,6 +18,15 @@ public static class ProviderFactory
         Timeout = Timeout.InfiniteTimeSpan,
     };
 
+    /// <summary>
+    /// 구독(OAuth) 프로필의 액세스 토큰 공급자. CLI 부트스트랩이 Config 계층의 저장소(갱신 포함)를 여기에 건다 —
+    /// Providers 는 Config 를 참조하지 않으므로. 없으면 OAuth 프로필은 Echo 로 빠진다.
+    /// </summary>
+    public static Func<bool, CancellationToken, Task<string?>>? ClaudeAccessTokenProvider { get; set; }
+
+    /// <summary>ChatGPT 구독(Codex OAuth) 토큰 공급자. Claude 와 같은 방식 — CLI 부트스트랩이 CodexOAuthStore 을 건다.</summary>
+    public static Func<bool, CancellationToken, Task<CodexOAuth.Tokens?>>? CodexTokensProvider { get; set; }
+
     public static IChatModel CreateDefault(out string description)
         => Create(ActiveProvider.Current, out description);
 
@@ -33,7 +42,31 @@ public static class ProviderFactory
         description = $"{name} · {profile.Model} @ {profile.BaseUrl}";
         if (profile.Kind == ProviderKind.Anthropic)
         {
+            if (profile.UsesClaudeOAuth)
+            {
+                var tokens = ClaudeAccessTokenProvider;
+                if (tokens is null)
+                {
+                    description = L10n.Get("providers.echoOffline", name, L10n.Get("providers.claudeOAuth.noProvider"));
+                    return new EchoChatModel();
+                }
+
+                return new RetryingChatModel(new AnthropicChatModel(SharedHttp, profile.BaseUrl!, "oauth", profile.Model!, tokens));
+            }
+
             return new RetryingChatModel(new AnthropicChatModel(SharedHttp, profile.BaseUrl!, profile.ApiKey!, profile.Model!));
+        }
+
+        if (profile.UsesCodexOAuth)
+        {
+            var codexTokens = CodexTokensProvider;
+            if (codexTokens is null)
+            {
+                description = L10n.Get("providers.echoOffline", name, L10n.Get("providers.codexOAuth.noProvider"));
+                return new EchoChatModel();
+            }
+
+            return new RetryingChatModel(new CodexResponsesChatModel(SharedHttp, profile.Model!, codexTokens));
         }
 
         return new RetryingChatModel(

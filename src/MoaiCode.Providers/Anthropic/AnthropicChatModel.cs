@@ -30,6 +30,9 @@ public sealed class AnthropicChatModel : IChatModel, IModelControl
     private readonly string _apiKey;
     private string _model;
 
+    // 구독(OAuth) 모드: 요청 시점에 유효한 액세스 토큰을 물어 본다(만료면 갱신). forceRefresh 는 401 뒤 재시도용.
+    private readonly Func<bool, CancellationToken, Task<string?>>? _accessToken;
+
     // 서버가 거부한 선택 설정 — 같은 모델에는 다음 요청부터 처음부터 뺀다(/model 로 바뀌면 비운다).
     private readonly HashSet<string> _rejected = new(StringComparer.Ordinal);
 
@@ -43,6 +46,17 @@ public sealed class AnthropicChatModel : IChatModel, IModelControl
         _apiKey = apiKey;
         _model = model;
     }
+
+    /// <summary>구독(OAuth) 모드. apiKey 는 설명용이며 요청은 accessToken 이 돌려주는 토큰으로 인증한다.</summary>
+    public AnthropicChatModel(
+        HttpClient http, string baseUrl, string apiKey, string model, Func<bool, CancellationToken, Task<string?>> accessToken)
+        : this(http, baseUrl, apiKey, model)
+    {
+        _accessToken = accessToken;
+    }
+
+    /// <summary>API 키 모드인지(모델 목록·툴이 인증 방식을 고르는 데 쓴다).</summary>
+    public bool UsesOAuth => _accessToken is not null;
 
     public string CurrentModel
     {
@@ -62,7 +76,10 @@ public sealed class AnthropicChatModel : IChatModel, IModelControl
     }
 
     public async Task<IReadOnlyList<string>> ListModelsAsync(CancellationToken ct)
-        => (await ModelDirectory.ListAsync(_http, ProviderKind.Anthropic, _baseUrl, _apiKey, ct).ConfigureAwait(false)).Models;
+        => (await ModelDirectory.ListAsync(
+                _http, ProviderKind.Anthropic, _baseUrl,
+                _accessToken is null ? _apiKey : await _accessToken(false, ct).ConfigureAwait(false),
+                ct, usesOAuth: _accessToken is not null).ConfigureAwait(false)).Models;
 
     public async IAsyncEnumerable<StreamEvent> StreamAsync(
         IReadOnlyList<Message> messages,
@@ -71,11 +88,13 @@ public sealed class AnthropicChatModel : IChatModel, IModelControl
     {
         var names = new ToolNames();
         var stripReasoning = false;
+        var retriedAuth = false;
         HttpResponseMessage resp;
         while (true)
         {
             var body = BuildBody(messages, tools, names, stripReasoning);
-            resp = await StreamingHttp.SendAsync(_http, BuildRequest(body), ct).ConfigureAwait(false);
+            var token = _accessToken is null ? null : await _accessToken(retriedAuth, ct).ConfigureAwait(false);
+            resp = await StreamingHttp.SendAsync(_http, BuildRequest(body, token), ct).ConfigureAwait(false);
             if (resp.IsSuccessStatusCode)
             {
                 break;
@@ -84,6 +103,13 @@ public sealed class AnthropicChatModel : IChatModel, IModelControl
             var errBody = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             var status = (int)resp.StatusCode;
             resp.Dispose();
+
+            // 구독 토큰이 서버 쪽에서 취소·만료됨 → 강제 갱신 뒤 한 번만 다시.
+            if (status == 401 && _accessToken is not null && !retriedAuth)
+            {
+                retriedAuth = true;
+                continue;
+            }
 
             if (status == 400)
             {
@@ -242,14 +268,29 @@ public sealed class AnthropicChatModel : IChatModel, IModelControl
 
     // ---- 요청 ----
 
-    private HttpRequestMessage BuildRequest(JsonObject body)
+    private HttpRequestMessage BuildRequest(JsonObject body, string? oauthToken = null)
     {
         var req = new HttpRequestMessage(HttpMethod.Post, $"{_baseUrl}/messages");
-        req.Headers.TryAddWithoutValidation("x-api-key", _apiKey);
-        req.Headers.TryAddWithoutValidation("anthropic-version", ApiVersion);
+        var betas = new List<string>();
+        if (oauthToken is not null)
+        {
+            ClaudeOAuth.AddAuth(req, oauthToken);
+            betas.Add(ClaudeOAuth.OauthBeta);
+        }
+        else
+        {
+            req.Headers.TryAddWithoutValidation("x-api-key", _apiKey);
+            req.Headers.TryAddWithoutValidation("anthropic-version", ApiVersion);
+        }
+
         if (!IsRejected("block_binding"))
         {
-            req.Headers.TryAddWithoutValidation("anthropic-beta", BindingBeta);
+            betas.Add(BindingBeta);
+        }
+
+        if (betas.Count > 0)
+        {
+            req.Headers.TryAddWithoutValidation("anthropic-beta", string.Join(",", betas));
         }
 
         req.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");

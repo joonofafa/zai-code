@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-코드와 현재 브랜치가 최종 기준이다. 루트 `README.md`, `PROGRESS.md`, `docs/SERVER_TASK_*`, `GUI_*`, `HANDOFF_*`, `LOCALIZATION.md`에는 제거된 upstream 기능·옛 이름이 남아 있다. 이 문서는 매 세션 로드되므로 짧게 유지한다.
+코드와 현재 브랜치가 최종 기준이다. 루트 `README.md`, `PROGRESS.md`에는 제거된 upstream 기능·옛 이름이 남아 있다. `docs/`에는 이 브랜치에 맞는 참조 문서 4개(청킹·벡터 형식·로컬라이제이션·보안 이슈)만 둔다. 이 문서는 매 세션 로드되므로 짧게 유지한다.
 
 ## 프로젝트와 아키텍처
 

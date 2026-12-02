@@ -75,7 +75,7 @@ public sealed class ProviderCommandTests
         public Dictionary<ProviderKind, ProviderProfile> Effectives { get; } = new();
         public (IReadOnlyList<string> Models, string? Error) Listing { get; set; } = (["a-model", "b-model"], null);
         public ProviderProfile? Listed { get; private set; }
-        public (ProviderProfile Profile, string? NewKey)? Applied { get; private set; }
+        public (ProviderProfile Profile, string? NewKey)? Applied { get; set; }
 
         public ProviderProfile Effective(ProviderKind kind)
             => Effectives.TryGetValue(kind, out var p) ? p
@@ -107,6 +107,61 @@ public sealed class ProviderCommandTests
         public int? FixedContextWindow { get; set; }
 
         public void SetVisionModel(string visionModel) => throw new NotSupportedException();
+
+        public bool HasClaudeOAuth { get; set; }
+
+        public string? LoginCode { get; private set; }
+
+        public Exception? LoginError { get; set; }
+
+        public bool LoggedOut { get; private set; }
+
+        public (string Url, object Handle) StartClaudeLogin() => ("https://platform.claude.com/oauth/authorize?code=true", new object());
+
+        public Task CompleteClaudeLoginAsync(object handle, string code, CancellationToken ct)
+        {
+            if (LoginError is not null)
+            {
+                return Task.FromException(LoginError);
+            }
+
+            LoginCode = code;
+            HasClaudeOAuth = true;
+            return Task.CompletedTask;
+        }
+
+        public void LogoutClaude()
+        {
+            LoggedOut = true;
+            HasClaudeOAuth = false;
+        }
+
+        public bool HasCodexOAuth { get; set; }
+
+        public string? CodexLoginCode { get; private set; }
+
+        public bool CodexLoggedOut { get; private set; }
+
+        public bool CodexLoginCancelled { get; set; }
+
+        public Task<string> LoginCodexAsync(Action<string> notify, CancellationToken ct)
+        {
+            if (CodexLoginCancelled)
+            {
+                return Task.FromResult(L10n.Get("slash.provider.codex.loginCancelled"));
+            }
+
+            notify("https://auth.openai.com/oauth/authorize");
+            CodexLoginCode = "code-from-callback";
+            HasCodexOAuth = true;
+            return Task.FromResult(L10n.Get("slash.provider.codex.loginOk"));
+        }
+
+        public void LogoutCodex()
+        {
+            CodexLoggedOut = true;
+            HasCodexOAuth = false;
+        }
     }
 
     // 각본: Select 는 제목 순서대로 고를 위치, ReadSecret·ReadLine 은 입력값.
@@ -145,7 +200,7 @@ public sealed class ProviderCommandTests
     public async Task Failed_connection_changes_nothing()
     {
         var setup = new FakeSetup { Listing = ([], "HTTP 401") };
-        var io = Script(new Queue<int>([Index(ProviderKind.OpenAI)]), new Queue<string?>(["sk-bad-key-000000"]), new Queue<string?>());
+        var io = Script(new Queue<int>([Index(ProviderKind.OpenAI), 1]), new Queue<string?>(["sk-bad-key-000000"]), new Queue<string?>());
 
         var result = await ProviderFlow.RunAsync(io, setup, default);
 
@@ -178,12 +233,13 @@ public sealed class ProviderCommandTests
     public async Task Missing_key_or_cancel_changes_nothing()
     {
         var setup = new FakeSetup();
+        // 미로그인 상태: [구독 로그인(0), API 키(1)] — API 키(1)를 골라도 빈 키면 거절.
         Assert.Equal(L10n.Get("slash.provider.keyRequired", "Claude"), await ProviderFlow.RunAsync(
-            Script(new Queue<int>([Index(ProviderKind.Anthropic)]), new Queue<string?>([""]), new Queue<string?>()), setup, default));
+            Script(new Queue<int>([Index(ProviderKind.Anthropic), 1]), new Queue<string?>([""]), new Queue<string?>()), setup, default));
         Assert.Equal(L10n.Get("common.unchanged"), await ProviderFlow.RunAsync(
             Script(new Queue<int>([-1]), new Queue<string?>(), new Queue<string?>()), setup, default));
         Assert.Equal(L10n.Get("common.unchanged"), await ProviderFlow.RunAsync(
-            Script(new Queue<int>([Index(ProviderKind.OpenAI)]), new Queue<string?>([null]), new Queue<string?>()), setup, default));
+            Script(new Queue<int>([Index(ProviderKind.OpenAI), 1]), new Queue<string?>([null]), new Queue<string?>()), setup, default));
         Assert.Null(setup.Applied);
     }
 
@@ -288,6 +344,117 @@ public sealed class ProviderCommandTests
         await ModelDirectory.ListAsync(new HttpClient(vllm), ProviderKind.Vllm, "http://h:8000/v1", null, default);
         Assert.Null(vllm.Last!.Headers.Authorization);
         Assert.Equal("http://h:8000/v1/models", vllm.Last.RequestUri!.ToString());
+    }
+
+    [Fact]
+    public async Task Claude_subscription_login_saves_tokens_and_applies_an_oauth_profile()
+    {
+        var setup = new FakeSetup();
+        var infos = new List<string>();
+        var io = Script(
+            new Queue<int>([Index(ProviderKind.Anthropic), 0, 0, 0]),   // 인증: 구독 로그인 → 모델 → 비전 "사용 안 함"
+            new Queue<string?>(),
+            new Queue<string?>(["the-code#", "", ""]));
+        io = io with { Info = infos.Add };
+
+        var result = await ProviderFlow.RunAsync(io, setup, default);
+
+        Assert.Equal(L10n.Get("slash.provider.switched", "applied"), result);
+        Assert.Equal("the-code#", setup.LoginCode);
+        Assert.True(setup.HasClaudeOAuth);
+        Assert.Contains(L10n.Get("slash.provider.claude.loginOk"), infos);
+        var (profile, newKey) = setup.Applied!.Value;
+        Assert.True(profile.UsesClaudeOAuth);
+        Assert.Equal("oauth", profile.ApiKey);          // 실제 토큰은 요청 시점에 저장소가 공급
+        Assert.Null(newKey);                             // 구독은 API 키를 저장하지 않는다
+        Assert.True(setup.Listed!.UsesClaudeOAuth);
+    }
+
+    [Fact]
+    public async Task Claude_subscription_login_failure_or_cancel_changes_nothing()
+    {
+        var setup = new FakeSetup { LoginError = new InvalidOperationException("invalid_grant: code expired") };
+        var infos = new List<string>();
+        var io = Script(new Queue<int>([Index(ProviderKind.Anthropic), 0]), new Queue<string?>(), new Queue<string?>(["bad-code"]));
+        io = io with { Info = infos.Add };
+        Assert.Equal(L10n.Get("common.unchanged"), await ProviderFlow.RunAsync(io, setup, default));
+        Assert.Contains(L10n.Get("slash.provider.claude.loginFailed", "invalid_grant: code expired"), infos);
+        Assert.False(setup.HasClaudeOAuth);
+        Assert.Null(setup.Applied);
+
+        Assert.Equal(L10n.Get("common.unchanged"), await ProviderFlow.RunAsync(
+            Script(new Queue<int>([Index(ProviderKind.Anthropic), 0]), new Queue<string?>(), new Queue<string?>([null])), setup, default));
+        Assert.Null(setup.Applied);
+    }
+
+    [Fact]
+    public async Task Claude_saved_subscription_is_reused_without_a_new_login_and_logout_clears_it()
+    {
+        var setup = new FakeSetup { HasClaudeOAuth = true };
+        // 로그인됨 상태: [저장된 로그인(0), 새 로그인(1), API 키(2), 로그아웃(3)]
+        var io = Script(new Queue<int>([Index(ProviderKind.Anthropic), 0, 0, 0]), new Queue<string?>(), new Queue<string?>(["", ""]));
+        await ProviderFlow.RunAsync(io, setup, default);
+        Assert.Null(setup.LoginCode);                                // 코드 입력 없이 저장된 토큰 재사용
+        Assert.True(setup.Applied!.Value.Profile.UsesClaudeOAuth);
+
+        setup.Applied = null;
+        io = Script(new Queue<int>([Index(ProviderKind.Anthropic), 3]), new Queue<string?>([null]), new Queue<string?>());
+        Assert.Equal(L10n.Get("common.unchanged"), await ProviderFlow.RunAsync(io, setup, default));
+        Assert.True(setup.LoggedOut);
+        Assert.False(setup.HasClaudeOAuth);
+        Assert.Null(setup.Applied);
+    }
+
+    [Fact]
+    public async Task OpenAI_subscription_login_saves_tokens_and_applies_a_codex_oauth_profile()
+    {
+        var setup = new FakeSetup();
+        var infos = new List<string>();
+        var io = Script(
+            new Queue<int>([Index(ProviderKind.OpenAI), 0, 0, 0]),   // 인증: 구독 로그인 → 모델 → 비전 "사용 안 함"
+            new Queue<string?>(),
+            new Queue<string?>(["", "", ""]));
+        io = io with { Info = infos.Add };
+
+        var result = await ProviderFlow.RunAsync(io, setup, default);
+
+        Assert.Equal(L10n.Get("slash.provider.switched", "applied"), result);
+        Assert.Equal("code-from-callback", setup.CodexLoginCode);
+        Assert.True(setup.HasCodexOAuth);
+        Assert.Contains(L10n.Get("slash.provider.codex.loginOk"), infos);
+        var (profile, newKey) = setup.Applied!.Value;
+        Assert.True(profile.UsesCodexOAuth);
+        Assert.Equal("oauth", profile.ApiKey);
+        Assert.Null(newKey);
+        Assert.True(setup.Listed!.UsesCodexOAuth);
+    }
+
+    [Fact]
+    public async Task OpenAI_subscription_login_cancel_changes_nothing()
+    {
+        var setup = new FakeSetup { CodexLoginCancelled = true };
+        var io = Script(new Queue<int>([Index(ProviderKind.OpenAI), 0]), new Queue<string?>(), new Queue<string?>([]));
+        Assert.Equal(L10n.Get("common.unchanged"), await ProviderFlow.RunAsync(io, setup, default));
+        Assert.False(setup.HasCodexOAuth);
+        Assert.Null(setup.Applied);
+    }
+
+    [Fact]
+    public async Task OpenAI_saved_subscription_is_reused_without_a_new_login_and_logout_clears_it()
+    {
+        var setup = new FakeSetup { HasCodexOAuth = true };
+        // 로그인됨 상태: [저장된 로그인(0), 새 로그인(1), API 키(2), 로그아웃(3)]
+        var io = Script(new Queue<int>([Index(ProviderKind.OpenAI), 0, 0, 0]), new Queue<string?>(), new Queue<string?>(["", ""]));
+        await ProviderFlow.RunAsync(io, setup, default);
+        Assert.Null(setup.CodexLoginCode);                            // 새 로그인 없이 저장된 토큰 재사용
+        Assert.True(setup.Applied!.Value.Profile.UsesCodexOAuth);
+
+        setup.Applied = null;
+        io = Script(new Queue<int>([Index(ProviderKind.OpenAI), 3]), new Queue<string?>([null]), new Queue<string?>([]));
+        Assert.Equal(L10n.Get("common.unchanged"), await ProviderFlow.RunAsync(io, setup, default));
+        Assert.True(setup.CodexLoggedOut);
+        Assert.False(setup.HasCodexOAuth);
+        Assert.Null(setup.Applied);
     }
 
     [Fact]
