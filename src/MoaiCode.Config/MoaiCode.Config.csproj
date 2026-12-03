@@ -2,6 +2,5 @@
   <ItemGroup>
     <ProjectReference Include="..\MoaiCode.Core\MoaiCode.Core.csproj" />
     <ProjectReference Include="..\MoaiCode.Localization\MoaiCode.Localization.csproj" />
-    <ProjectReference Include="..\MoaiCode.Providers\MoaiCode.Providers.csproj" />
   </ItemGroup>
 </Project>

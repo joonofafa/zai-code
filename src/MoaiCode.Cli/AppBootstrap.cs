@@ -101,11 +101,7 @@ public static class AppBootstrap
 
         // 2) 프로바이더: /provider·/model 저장값 → 환경변수 → 기본값. 키는 credentials.json 우선.
         ResolveCredentials();
-        var credentials = new FileCredentialStore();
-        // Claude 구독(OAuth) 토큰 공급자 — Providers 는 Config 를 모르므로 여기서 건다(갱신 포함).
-        ProviderFactory.ClaudeAccessTokenProvider = new ClaudeOAuthStore(credentials).AccessTokenProvider;
-        ProviderFactory.CodexTokensProvider = new CodexOAuthStore(credentials).TokensProvider;
-        var profile = ProviderResolver.Resolve(settings, credentials, modelOverride);
+        var profile = ProviderResolver.Resolve(settings, new FileCredentialStore(), modelOverride);
         ActiveProvider.Current = profile;
 
         // /provider 가 대화 중 프로바이더를 바꿀 수 있게 감싼다(엔진·하위 에이전트·분류기가 같은 인스턴스를 쥔다).
@@ -372,7 +368,7 @@ public static class AppBootstrap
                 .ToList(),
             PlanTree: () => MoaiCode.Tools.Tasks.PlanRender.PlainTree(taskStore.Phases()),
             ProviderSetup: new CliProviderSetup(
-                cwd, model, credentials, settings.ContextWindowTokens > 0 ? null : engine.SetContextWindow,
+                cwd, model, new FileCredentialStore(), settings.ContextWindowTokens > 0 ? null : engine.SetContextWindow,
                 settings.ContextWindowTokens > 0 ? settings.ContextWindowTokens : null),
             CaptureSessionState: CaptureSessionState,
             RestoreSessionState: RestoreSessionState);

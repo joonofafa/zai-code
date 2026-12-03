@@ -303,14 +303,8 @@ public static class SettingsLoader
             var vision = p.Value.TryGetProperty("visionModel", out var v) && v.ValueKind == JsonValueKind.String
                 ? v.GetString()
                 : null;
-            var claudeOAuth = p.Value.TryGetProperty("claudeOAuth", out var o) && o.ValueKind is JsonValueKind.True or JsonValueKind.False
-                ? o.GetBoolean()
-                : (bool?)null;
-            var codexOAuth = p.Value.TryGetProperty("codexOAuth", out var c) && c.ValueKind is JsonValueKind.True or JsonValueKind.False
-                ? c.GetBoolean()
-                : (bool?)null;
             merged[ProviderCatalog.Id(kind)] = new ProviderSettings(
-                GetString(p.Value, "baseUrl"), GetString(p.Value, "model"), vision, GetInt(p.Value, "contextWindow"), claudeOAuth, codexOAuth);
+                GetString(p.Value, "baseUrl"), GetString(p.Value, "model"), vision, GetInt(p.Value, "contextWindow"));
         }
 
         return merged;

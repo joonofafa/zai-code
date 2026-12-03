@@ -23,10 +23,10 @@ public static class ModelDirectory
         ["embedding", "tts", "whisper", "dall-e", "moderation", "transcribe", "realtime", "audio", "image"];
 
     public static Task<ModelListResult> ListAsync(ProviderProfile profile, CancellationToken ct)
-        => ListAsync(SharedHttp, profile.Kind, profile.BaseUrl, profile.ApiKey, ct, profile.UsesClaudeOAuth);
+        => ListAsync(SharedHttp, profile.Kind, profile.BaseUrl, profile.ApiKey, ct);
 
     internal static async Task<ModelListResult> ListAsync(
-        HttpClient http, ProviderKind kind, string? baseUrl, string? apiKey, CancellationToken ct, bool usesOAuth = false)
+        HttpClient http, ProviderKind kind, string? baseUrl, string? apiKey, CancellationToken ct)
     {
         if (string.IsNullOrEmpty(baseUrl))
         {
@@ -39,16 +39,7 @@ public static class ModelDirectory
             using var req = new HttpRequestMessage(HttpMethod.Get, url);
             if (kind == ProviderKind.Anthropic)
             {
-                if (usesOAuth)
-                {
-                    ClaudeOAuth.AddAuth(req, apiKey ?? string.Empty);
-                    req.Headers.TryAddWithoutValidation("anthropic-beta", ClaudeOAuth.OauthBeta);
-                }
-                else
-                {
-                    req.Headers.TryAddWithoutValidation("x-api-key", apiKey ?? string.Empty);
-                }
-
+                req.Headers.TryAddWithoutValidation("x-api-key", apiKey ?? string.Empty);
                 req.Headers.TryAddWithoutValidation("anthropic-version", Anthropic.AnthropicChatModel.ApiVersion);
             }
             else if (!string.IsNullOrEmpty(apiKey))

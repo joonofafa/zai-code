@@ -137,7 +137,4 @@ public sealed record Settings
 /// <summary>settings.json 의 providers.&lt;id&gt; 항목.</summary>
 /// <param name="VisionModel">이미지 분석 모델. 빈 문자열은 "사용 안 함"(null 은 기본값).</param>
 /// <param name="ContextWindow">모델 목록이 알려 준 컨텍스트 창(모델을 고를 때 함께 저장).</param>
-/// <param name="ClaudeOAuth">Claude 를 구독(OAuth) 로그인으로 쓰는지. null 이면 API 키. Claude 에만 뜻이 있다.</param>
-/// <param name="CodexOAuth">OpenAI 를 ChatGPT 구독(OAuth) 로그인으로 쓰는지. null 이면 API 키. OpenAI 에만 뜻이 있다.</param>
-public sealed record ProviderSettings(
-    string? BaseUrl, string? Model, string? VisionModel, int? ContextWindow = null, bool? ClaudeOAuth = null, bool? CodexOAuth = null);
+public sealed record ProviderSettings(string? BaseUrl, string? Model, string? VisionModel, int? ContextWindow = null);
