@@ -2,7 +2,7 @@
 
 OpenClaude 계열의 에이전트 실행 구조를 C#/.NET 10으로 구현한 코딩·문서 작업 에이전트입니다. OpenAI 호환 스트리밍 모델을 사용하며, 터미널 CLI/TUI와 Avalonia 데스크톱 UI를 함께 제공합니다.
 
-현재 CLI 버전은 **1.8.5**, Desktop 버전은 **0.4.5**입니다. 구현 및 검증 상세는 [`PROGRESS.md`](PROGRESS.md)를 참고하세요.
+현재 CLI 버전은 **1.8.5**, Desktop 버전은 **0.4.5**입니다.
 
 ## 주요 기능
 
