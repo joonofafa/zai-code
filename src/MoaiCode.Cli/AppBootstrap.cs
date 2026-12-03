@@ -127,11 +127,6 @@ public static class AppBootstrap
         toolList.Add(new MoaiCode.Tools.OpenXml.PptxCreateTool());
         toolList.Add(new MoaiCode.Tools.OpenXml.OfficeDocInspectTool());
 
-        // 로컬 문서 청킹(오프라인, 서버무관) — 청크 생성/가져오기/벡터 검색.
-        toolList.Add(new MoaiCode.Tools.OpenXml.ChunkBuildTool());
-        toolList.Add(new MoaiCode.Tools.OpenXml.ChunkFetchTool());
-        toolList.Add(new MoaiCode.Tools.OpenXml.ChunkSearchTool());
-
         // COM Office 편집 툴('열려있는 문서 편집')은 CLI 에서 제외 — MoAI Desktop(GUI) 전용.
         // (닫힌 문서 생성/검증 Open XML 툴은 위에서 이미 등록되어 CLI 에도 유지.)
 

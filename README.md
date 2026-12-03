@@ -107,7 +107,6 @@ REPL은 `/plan`, `/act`, `/model`, `/effort`, `/language`, `/permissions`, `/che
 - `OfficeDocInspect`: 닫힌 DOCX/PPTX/XLSX 구조와 텍스트 검사
 - `ImageCreate`: OpenAI 호환 `/images/generations` 호출 및 PNG 저장
 - DOCX/PPTX 생성 시 로컬 이미지 또는 생성 이미지를 문서에 삽입
-- `ChunkBuild`, `ChunkFetch`, `ChunkSearch`: 문서를 로컬 청크 파일로 만들고 조회·벡터 검색
 
 Windows 빌드에서는 설치된 Office를 COM으로 제어하는 툴이 추가됩니다. 현재 PowerPoint 검사·텍스트 수정과 Excel 검사를 지원하므로, PowerPoint/Excel을 열어 둔 상태에서 CLI 명령 결과를 애플리케이션 화면에 바로 반영할 수 있습니다. Office 미설치 또는 정책 차단 환경에서는 COM 툴이 등록되지 않습니다.
 
@@ -172,7 +171,6 @@ CLI 프로젝트는 `win-x64`, `win-x86`, `win-arm64`, `linux-x64`, `linux-arm64
 
 - 모델 프로바이더는 현재 OpenAI 호환 API 중심입니다. Anthropic·Gemini 네이티브 어댑터는 미구현입니다.
 - 조직 문서/데이터와 이미지 생성은 구성된 서버 API 및 해당 기능 지원 여부에 의존합니다.
-- 로컬 `ChunkSearch`의 의미 검색은 문서 벡터와 질의 벡터가 준비되어 있어야 합니다.
 - Office COM은 Windows 전용이며 현재 편집 범위가 제한적입니다. 닫힌 파일의 생성·검사는 Open XML 툴을 사용합니다.
 - 운영 배포 전 문서 쓰기의 원자성, Office COM 취소/개체 식별, 엄격한 XLSX 주소 검증 등 추가 하드닝이 필요합니다.
 - 자격증명은 파일 기반이며 Windows Credential Manager, macOS Keychain, libsecret 연동은 로드맵 항목입니다.

@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-코드와 현재 브랜치가 최종 기준이다. 루트 `README.md`에는 제거된 upstream 기능·옛 이름이 남아 있다. `docs/`에는 이 브랜치에 맞는 참조 문서 4개(청킹·벡터 형식·로컬라이제이션·보안 이슈)만 둔다. 이 문서는 매 세션 로드되므로 짧게 유지한다.
+코드와 현재 브랜치가 최종 기준이다. 루트 `README.md`에는 제거된 upstream 기능·옛 이름이 남아 있다. `docs/`에는 이 브랜치에 맞는 참조 문서 2개(로컬라이제이션·보안 이슈)만 둔다. 이 문서는 매 세션 로드되므로 짧게 유지한다.
 
 ## 프로젝트와 아키텍처
 
@@ -76,7 +76,7 @@ dotnet run --project src/MoaiCode.Cli -- tools
 - 패키지 버전은 `Directory.Packages.props`에만 둔다. 대부분 `net10.0`; CLI만 `net10.0;net10.0-windows`, Office/Office.Tests는 `net10.0-windows`. 이미지 처리는 `StbImageSharp` + 자체 `Raster`(ImageSharp를 되돌리지 않음). 새 entry point는 출력 전 `ConsoleSetup.EnsureUtf8()`을 호출한다.
 - UI 사용자 문자열은 영어 원문 + `L10n.Get("cli.*"/"slash.*"/"common.*", args)`. `Resources/en.json`과 `ko.json`의 키를 정확히 맞추고 문장을 키로 쓰지 않는다. 기본 언어는 **en**, invariant globalization이므로 embedded JSON 사용. **로그는 항상 영어 ASCII**, 사용자 입력 원문·비밀 대신 길이/hash 등 메타데이터만 남긴다.
 - xUnit `[Fact]`/`[Theory]`, 테스트명 `MethodName_condition_expectedResult`, 해당 동작의 테스트 프로젝트에 둔다. 보안·디스패치·영속성·localization·문서 변경은 회귀 테스트를 추가한다. 환경변수/콘솔 전역 상태 테스트는 `[Collection("EnvMutating")]`로 직렬화하고 `MOAI_HOME`으로 격리한다.
-- 번들 스킬 원본은 `Cli/Resources/skills-src/`, 실행 리소스는 `bundled-skills.zip`. 내용을 바꾸면 zip과 `BundledSkills.Version`도 갱신한다. `ChunkSearch`는 외부에서 만든 같은 모델의 vector를 받으며 CLI가 embedding하지 않는다.
+- 번들 스킬 원본은 `Cli/Resources/skills-src/`, 실행 리소스는 `bundled-skills.zip`. 내용을 바꾸면 zip과 `BundledSkills.Version`도 갱신한다.
 - 커밋은 집중된 Conventional Commit 제목(`feat(cli):`, `fix(tui):`, `docs:` 등). 자격증명·로컬 설정·`bin/obj/dist/publish`를 커밋하지 않는다.
 
 ## 디렉터리
@@ -87,7 +87,7 @@ src/
   MoaiCode.Providers     OpenAI-compatible/Claude transport, retry/switch/model directory, Echo fallback
   MoaiCode.Tools         BuiltIn 파일·검색·웹·미디어·메모리, Agent/Task 공통 툴
   MoaiCode.Tools.Bash    Bash, background shell, destructive/remote 판정, bubblewrap
-  MoaiCode.Tools.OpenXml DOCX/XLSX/PPTX 생성·편집·검사, PDF/Office 읽기, chunk/vector 검색
+  MoaiCode.Tools.OpenXml DOCX/XLSX/PPTX 생성·편집·검사, PDF/Office 읽기
   MoaiCode.Tools.Office  Windows-only Office COM; CLI 미참조
   MoaiCode.Mcp           stdio MCP, config discovery, skill/plugin loader
   MoaiCode.Config        settings merge, provider resolution, credentials, permissions, audit/log/proxy
@@ -102,5 +102,5 @@ tests/
   MoaiCode.Office.Tests  STA contracts + Windows/Office COM validation
   dock-smoke/ dock-resize-smoke/ run-dock-smoke.sh
 demo/                    RewardCalculator.cs 샘플
-docs/                    chunk vector 형식 등; upstream 문서 혼재
+docs/                    로컬라이제이션·보안 참조 문서; upstream 문서 혼재
 ```
