@@ -27,6 +27,13 @@
 - `external-code-intake` — 외부망에서 들여오는 코드·패키지·스킬 반입 검토(라이선스는 MIT/Apache 만 기본 수용)
 - `change-and-incident-runbook` — 변경 계획(사전 점검·단계·중단 조건·롤백)과 장애 대응·보고서 양식
 
+### 클라우드 인프라 스킬 (v14, 2026-12-05)
+퍼블릭 클라우드 보안/컴플라이언스 리뷰 + 운영 진단 4종. 모두 자체 저작(외부 원문 없음)이고 본문에 인터넷 주소가 없다(`BundledSkillsTests`=`OfflineModeTests` 가 검사). 읽기 전용 우선, 변경 전 사람 확인, 시크릿 미출력, 금융/CSAP 인식은 기존 인프라 스킬과 동일.
+- `aws-security-review` — AWS IaC(Terraform/CloudFormation/CDK)·리소스 설정 보안/컴플라이언스 리뷰(IAM 최소권한·암호화/KMS·네트워크 노출·CloudTrail 감사·시크릿·S3 공개차단). `references/aws-audit-commands.md` 읽기 전용 CLI
+- `aws-diagnostics` — AWS 운영 진단(EC2 unreachable·ELB unhealthy·ECS·RDS·Lambda·IAM AccessDenied) CloudWatch/CloudTrail 활용. `references/aws-cli-commands.md`
+- `ktcloud-security-review` — KT Cloud 보안/컴플라이언스 리뷰(IAM Policy·Tier/방화벽·공인IP·Object Storage·Key4C KMS·IAM Audit·CSAP). KT Cloud는 공식 Terraform 없음 → 콘솔+Open API 기준. `references/ktcloud-checks.md`
+- `ktcloud-diagnostics` — KT Cloud 운영 진단(기본 Deny 방화벽·공인IP 포트포워딩·Tier 격리·LB·Object Storage·DBaaS·K2P·Open API async). `references/ktcloud-console-paths.md`
+
 ### 상시(passive) 스킬 (v13, 2026-11-10)
 frontmatter 에 `passive: true` 가 있는 스킬은 모델이 골라 부르는 대신, **켜져 있으면 본문 전체가 시스템 프롬프트에 상시 들어간다**
 (하위 에이전트 프롬프트에도). 기본은 꺼짐이고 `/skills` 에서 켜고 끈다 — 켠 이름은 `~/.mate/skills-enabled.json`
